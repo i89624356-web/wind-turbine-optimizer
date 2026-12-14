@@ -10,7 +10,6 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib
 import plotly.graph_objects as go
-import streamlit.components.v1 as components
 from turbine_anim import turbine_animation_html
 from flow_maps import plot_flow_maps
 import io
@@ -301,6 +300,15 @@ def plot_streamlines(camber, thickness, wind_speed, camber_pos=0.4, alpha_deg=5.
     return fig
 
 
+def embed_html(html, height):
+    # st.iframe replaces the deprecated components.html on newer Streamlit.
+    if hasattr(st, "iframe"):
+        st.iframe(html, height=height)
+    else:
+        import streamlit.components.v1 as components
+        components.html(html, height=height)
+
+
 @st.cache_data(show_spinner=False, max_entries=64)
 def flow_maps_png(wind_speed, radius, thickness, camber, twist_root, tsr, cp):
     fig, wake_mean = plot_flow_maps(wind_speed, radius, thickness, camber, twist_root, tsr, cp)
@@ -388,7 +396,7 @@ def main():
         st.caption("BEM으로 계산한 날개 위치별 감속률로 그린 풍속 분포입니다. (CFD 해석 결과가 아닌 이론 모델)")
 
         st.markdown("#### 터빈 작동 애니메이션")
-        components.html(
+        embed_html(
             turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
                                    twist_root, user_cp, user_power, user_tsr,
                                    induction=(1 - wake_mean / wind_speed) / 2),
@@ -406,7 +414,7 @@ def main():
         with col_b:
             st.markdown("#### 3D 블레이드 (드래그하여 회전)")
             fig_3d = plot_blade_3d(radius, thickness, camber, twist_root)
-            st.plotly_chart(fig_3d, use_container_width=True, key="blade3d_tab0")
+            st.plotly_chart(fig_3d, width="stretch", key="blade3d_tab0")
 
         st.markdown("#### 공기 흐름 시각화")
         aoa = st.slider("받음각 (deg)", min_value=-5.0, max_value=20.0, value=5.0, step=1.0)
@@ -499,11 +507,11 @@ def main():
         with col_3d_1:
             st.markdown("##### 사용자 입력 형상")
             fig_3d_user = plot_blade_3d(radius, thickness, camber, twist_root)
-            st.plotly_chart(fig_3d_user, use_container_width=True, key="blade3d_user")
+            st.plotly_chart(fig_3d_user, width="stretch", key="blade3d_user")
         with col_3d_2:
             st.markdown("##### 최적 형상")
             fig_3d_opt = plot_blade_3d(opt_radius, opt_thickness, opt_camber, opt_twist)
-            st.plotly_chart(fig_3d_opt, use_container_width=True, key="blade3d_opt")
+            st.plotly_chart(fig_3d_opt, width="stretch", key="blade3d_opt")
 
     # === 4. 풍속별 발전 효율 비교 ===
     with tab2:
@@ -589,7 +597,7 @@ def main():
                 "power_W": "출력 (W)",
                 "optimal_tsr": "최적 TSR",
             }),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -694,7 +702,7 @@ def main():
             & (df["cp"] >= cp_min)
         ]
         st.write(f"필터링 결과: {len(filtered)}건")
-        st.dataframe(filtered, use_container_width=True)
+        st.dataframe(filtered, width="stretch")
 
         csv = filtered.to_csv(index=False).encode("utf-8-sig")
         st.download_button(

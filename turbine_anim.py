@@ -61,28 +61,40 @@ _TEMPLATE = r"""
 <div id="wrap">
   <canvas id="c"></canvas>
   <div id="hud"></div>
+  <div class="tag" id="tagIn"></div>
+  <div class="tag" id="tagOut"></div>
   <div id="legend">
-    <div class="lt">풍속 (m/s)</div>
+    <div class="lt">바람 속도 (m/s)</div>
     <div id="bar"></div>
     <div class="ll"><span id="lmin"></span><span id="lmax"></span></div>
+    <div class="ll sub"><span>느림</span><span>빠름</span></div>
   </div>
   <div id="ctrl">재생 속도 <input type="range" id="spd" min="0.05" max="1" step="0.05" value="0.3"> <span id="spdv"></span></div>
   <div id="note">BEM 운동량 이론 기반 개략 시각화 (CFD 아님) · 드래그: 회전 · 휠: 확대</div>
 </div>
 <style>
   html, body { margin: 0; background: transparent; }
-  #wrap { position: relative; width: 100%; height: 560px; background: #0b1220; border-radius: 12px;
+  #wrap { position: relative; width: 100%; height: 600px; background: #0b1220; border-radius: 12px;
           overflow: hidden; font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; color: #dbe7ff; }
   #c { width: 100%; height: 100%; display: block; }
-  #hud { position: absolute; left: 16px; top: 14px; font-size: 13px; line-height: 1.7;
-         background: rgba(11,18,32,0.6); padding: 8px 12px; border-radius: 8px; }
-  #hud b { color: #fff; font-size: 15px; }
-  #legend { position: absolute; right: 16px; top: 14px; width: 170px; font-size: 12px;
-            background: rgba(11,18,32,0.6); padding: 8px 12px; border-radius: 8px; }
-  #bar { height: 10px; border-radius: 5px; margin: 5px 0 3px;
+  #hud { position: absolute; left: 14px; top: 14px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 28px); }
+  .tile { background: rgba(16,26,46,0.85); border: 1px solid #2a3f66; border-radius: 10px; padding: 8px 14px; min-width: 96px; }
+  .tile .k { font-size: 12px; color: #9fb4d9; }
+  .tile .v { font-size: 26px; font-weight: 700; color: #fff; line-height: 1.2; }
+  .tile .v small { font-size: 13px; font-weight: 500; color: #c3d2ee; margin-left: 3px; }
+  .tile .s { font-size: 11px; color: #8fa3c8; }
+  .tile.hl { border-color: #facc15; }
+  .tile.hl .v { color: #fde047; }
+  .tag { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-size: 15px; font-weight: 700;
+         color: #fff; background: rgba(11,18,32,0.82); border: 2px solid; border-radius: 999px; padding: 5px 14px; pointer-events: none; }
+  .tag small { font-weight: 500; font-size: 12px; color: #c3d2ee; }
+  #legend { position: absolute; right: 14px; bottom: 44px; width: 200px; font-size: 13px;
+            background: rgba(16,26,46,0.85); border: 1px solid #2a3f66; padding: 8px 12px; border-radius: 10px; }
+  #bar { height: 12px; border-radius: 6px; margin: 6px 0 3px;
          background: linear-gradient(90deg, #2b6cff, #22d3ee, #4ade80, #facc15, #ef4444); }
-  .ll { display: flex; justify-content: space-between; }
-  #ctrl { position: absolute; left: 16px; bottom: 12px; font-size: 12px; display: flex; align-items: center; gap: 8px; }
+  .ll { display: flex; justify-content: space-between; font-weight: 700; color: #fff; }
+  .ll.sub { font-weight: 400; font-size: 11px; color: #9fb4d9; }
+  #ctrl { position: absolute; left: 16px; bottom: 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
   #note { position: absolute; right: 16px; bottom: 14px; font-size: 11px; color: #8fa3c8; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -90,15 +102,26 @@ _TEMPLATE = r"""
 <script>
 const P = __PARAMS__;
 const R = P.R, V = P.V, A = P.a;
-const SMIN = 0.3;
+const WAKE = 1 - 2 * A;
+const SMIN = Math.min(Math.max(WAKE, 0.15), 0.85);
 
+function tile(k, v, unit, sub, hl) {
+  return '<div class="tile' + (hl ? ' hl' : '') + '"><div class="k">' + k + '</div><div class="v">' + v +
+         '<small>' + unit + '</small></div><div class="s">' + sub + '</div></div>';
+}
 document.getElementById('hud').innerHTML =
-  '풍속 <b>' + V.toFixed(1) + '</b> m/s<br>' +
-  '회전수 <b>' + P.rpm.toFixed(0) + '</b> rpm (TSR ' + P.tsr.toFixed(1) + ')<br>' +
-  '발전 효율 Cp <b>' + P.cp.toFixed(3) + '</b><br>' +
-  '출력 <b>' + P.kw.toFixed(1) + '</b> kW';
+  tile('풍속', V.toFixed(1), 'm/s', '입력 조건', false) +
+  tile('발전 효율', (P.cp * 100).toFixed(1), '%', 'Cp ' + P.cp.toFixed(3) + ' · 한계 59.3%', true) +
+  tile('출력', P.kw.toFixed(1), 'kW', '날개 길이 ' + R.toFixed(1) + ' m', false) +
+  tile('회전수', P.rpm.toFixed(0), 'rpm', 'TSR ' + P.tsr.toFixed(1), false);
 document.getElementById('lmin').textContent = (SMIN * V).toFixed(1);
 document.getElementById('lmax').textContent = V.toFixed(1);
+
+const tagIn = document.getElementById('tagIn'), tagOut = document.getElementById('tagOut');
+tagIn.style.borderColor = '#ef4444';
+tagOut.style.borderColor = '#2b6cff';
+tagIn.innerHTML = '불어오는 바람 ' + V.toFixed(1) + ' m/s';
+tagOut.innerHTML = '터빈 뒤 바람 ' + (V * WAKE).toFixed(1) + ' m/s <small>(' + (2 * A * 100).toFixed(0) + '% 느려짐)</small>';
 
 const wrap = document.getElementById('wrap');
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
@@ -108,7 +131,7 @@ scene.background = new THREE.Color(0x0b1220);
 scene.fog = new THREE.Fog(0x0b1220, 9 * R, 26 * R);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05 * R, 200 * R);
-camera.position.set(-2.7 * R, 0.8 * R, 3.7 * R);
+camera.position.set(-3.0 * R, 0.9 * R, 4.3 * R);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.target.set(1.0 * R, -0.3 * R, 0);
 controls.enableDamping = true;
@@ -183,8 +206,13 @@ hub.scale.x = 1.4;
 rotor.add(hub);
 scene.add(rotor);
 
+const swept = new THREE.Mesh(new THREE.TorusGeometry(R, 0.008 * R, 8, 120),
+  new THREE.MeshBasicMaterial({ color: 0x7f9fd6, transparent: true, opacity: 0.55 }));
+swept.rotation.y = Math.PI / 2;
+scene.add(swept);
+
 // ---- Flow particles (actuator-disc streamtube) ----
-const N = 460, K = 12;
+const N = 300, K = 12;
 const X0 = -4.5 * R, X1 = 8 * R, RMAX = 1.4 * R;
 const RU = R * Math.sqrt(1 - A);
 const pr = new Float32Array(N), pth = new Float32Array(N), px = new Float32Array(N);
@@ -216,18 +244,29 @@ function colorFor(s, out, o, fade) {
   for (let c = 0; c < 3; c++) out[o + c] = (STOPS[i][c] + (STOPS[i + 1][c] - STOPS[i][c]) * t) / 255 * fade;
 }
 
-const nv = N * (K - 1) * 2;
-const lpos = new Float32Array(nv * 3), lcol = new Float32Array(nv * 3);
+// Each streak is a camera-facing ribbon so it stays visibly thick at any zoom.
+const HALF_W = 0.013 * R;
+const lpos = new Float32Array(N * K * 2 * 3), lcol = new Float32Array(N * K * 2 * 3);
+const lidx = [];
+for (let i = 0; i < N; i++) {
+  for (let k = 0; k < K - 1; k++) {
+    const v = (i * K + k) * 2;
+    lidx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+  }
+}
 const lgeo = new THREE.BufferGeometry();
 lgeo.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
 lgeo.setAttribute('color', new THREE.BufferAttribute(lcol, 3));
-const lines = new THREE.LineSegments(lgeo, new THREE.LineBasicMaterial({
-  vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-lines.frustumCulled = false;
-scene.add(lines);
+lgeo.setIndex(lidx);
+const streaks = new THREE.Mesh(lgeo, new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  side: THREE.DoubleSide, fog: false }));
+streaks.frustumCulled = false;
+scene.add(streaks);
 
-const tp = new Float32Array(K * 3), tc = new Float32Array(K * 3);
+const tp = new Float32Array(K * 3), tc = new Float32Array(3);
 function updateFlow(dt) {
+  const cam = camera.position;
   let o = 0;
   for (let i = 0; i < N; i++) {
     const s = speedAt(pr[i], px[i]);
@@ -235,24 +274,47 @@ function updateFlow(dt) {
     if (px[i] > 0) pth[i] += P.swirl * insideWeight(pr[i]) * dt;
     if (px[i] > X1) seed(i, false);
 
-    const step = 0.05 * R * (0.4 + s);
+    const step = 0.06 * R * (0.4 + s);
+    const cs = Math.cos(pth[i]), sn = Math.sin(pth[i]);
     for (let k = 0; k < K; k++) {
       const x = px[i] - k * step;
       const r = radiusAt(pr[i], x);
-      tp[3 * k] = x; tp[3 * k + 1] = r * Math.cos(pth[i]); tp[3 * k + 2] = r * Math.sin(pth[i]);
-      colorFor(speedAt(pr[i], x), tc, 3 * k, 1 - k / K);
+      tp[3 * k] = x; tp[3 * k + 1] = r * cs; tp[3 * k + 2] = r * sn;
     }
-    for (let k = 0; k < K - 1; k++) {
-      for (let e = 0; e < 2; e++) {
-        const q = 3 * (k + e);
-        lpos[o] = tp[q]; lpos[o + 1] = tp[q + 1]; lpos[o + 2] = tp[q + 2];
-        lcol[o] = tc[q]; lcol[o + 1] = tc[q + 1]; lcol[o + 2] = tc[q + 2];
+    for (let k = 0; k < K; k++) {
+      const a = 3 * Math.max(k - 1, 0), b = 3 * Math.min(k + 1, K - 1), q = 3 * k;
+      const tx = tp[a] - tp[b], ty = tp[a + 1] - tp[b + 1], tz = tp[a + 2] - tp[b + 2];
+      const vx = cam.x - tp[q], vy = cam.y - tp[q + 1], vz = cam.z - tp[q + 2];
+      let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+      const w = HALF_W * (1 - 0.6 * k / K) / (Math.hypot(sx, sy, sz) || 1);
+      sx *= w; sy *= w; sz *= w;
+      colorFor(speedAt(pr[i], tp[q]), tc, 0, 1 - k / K);
+      for (let e = -1; e <= 1; e += 2) {
+        lpos[o] = tp[q] + e * sx; lpos[o + 1] = tp[q + 1] + e * sy; lpos[o + 2] = tp[q + 2] + e * sz;
+        lcol[o] = tc[0]; lcol[o + 1] = tc[1]; lcol[o + 2] = tc[2];
         o += 3;
       }
     }
   }
   lgeo.attributes.position.needsUpdate = true;
   lgeo.attributes.color.needsUpdate = true;
+}
+
+const TAGS = [
+  { el: tagIn, p: new THREE.Vector3(-1.5 * R, -1.25 * R, 0) },
+  { el: tagOut, p: new THREE.Vector3(3.2 * R, 0, 0) },
+];
+const tv = new THREE.Vector3();
+function placeTags() {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  for (const T of TAGS) {
+    tv.copy(T.p).project(camera);
+    const x = (tv.x + 1) / 2 * w, y = (1 - tv.y) / 2 * h;
+    const hide = tv.z > 1 || x < 60 || x > w - 60 || y < 20 || y > h - 20;
+    T.el.style.display = hide ? 'none' : 'block';
+    T.el.style.left = x + 'px';
+    T.el.style.top = y + 'px';
+  }
 }
 
 const spd = document.getElementById('spd'), spdv = document.getElementById('spdv');
@@ -266,6 +328,7 @@ function frame() {
   rotor.rotation.x -= P.omega * dt;
   updateFlow(dt);
   controls.update();
+  placeTags();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

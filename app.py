@@ -373,7 +373,7 @@ def main():
         components.html(
             turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
                                    twist_root, user_cp, user_power, user_tsr),
-            height=570,
+            height=610,
         )
 
         col_a, col_b = st.columns(2)

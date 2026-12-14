@@ -34,7 +34,8 @@ class WakeField:
 
         in_disc = self.rd <= radius
         w = self.rd[in_disc]
-        self.wake_mean = wind_speed * np.trapz((1 - 2 * self.a[in_disc]) * w, w) / np.trapz(w, w)
+        integ = lambda f: float(np.sum((f[1:] + f[:-1]) / 2 * np.diff(w)))
+        self.wake_mean = wind_speed * integ((1 - 2 * self.a[in_disc]) * w) / integ(w)
         self.wake_min = wind_speed * (1 - 2 * self.a.max())
 
     def _profile(self, x):

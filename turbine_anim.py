@@ -131,9 +131,9 @@ scene.background = new THREE.Color(0x0b1220);
 scene.fog = new THREE.Fog(0x0b1220, 9 * R, 26 * R);
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05 * R, 200 * R);
-camera.position.set(-3.0 * R, 0.9 * R, 4.3 * R);
+camera.position.set(-4.6 * R, 1.5 * R, 6.4 * R);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
-controls.target.set(1.0 * R, -0.3 * R, 0);
+controls.target.set(1.3 * R, -0.2 * R, 0);
 controls.enableDamping = true;
 controls.minDistance = 1.5 * R;
 controls.maxDistance = 14 * R;
@@ -211,98 +211,81 @@ const swept = new THREE.Mesh(new THREE.TorusGeometry(R, 0.008 * R, 8, 120),
 swept.rotation.y = Math.PI / 2;
 scene.add(swept);
 
-// ---- Flow particles (actuator-disc streamtube) ----
-const N = 300, K = 12;
-const X0 = -4.5 * R, X1 = 8 * R, RMAX = 1.4 * R;
-const RU = R * Math.sqrt(1 - A);
-const pr = new Float32Array(N), pth = new Float32Array(N), px = new Float32Array(N);
+// ---- Wind-speed heatmap on the vertical slice through the rotor axis ----
+const X0 = -3 * R, X1 = 6.5 * R, Y0 = -H, Y1 = 2.1 * R;
+const heatMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: {
+    uA: { value: A }, uR: { value: R }, uT: { value: 0 }, uSmin: { value: SMIN },
+    uB: { value: new THREE.Vector4(X0, X1, Y0, Y1) },
+  },
+  vertexShader: `
+    varying vec3 vP;
+    void main() {
+      vP = (modelMatrix * vec4(position, 1.0)).xyz;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+    }`,
+  fragmentShader: `
+    precision highp float;
+    varying vec3 vP;
+    uniform float uA, uR, uT, uSmin;
+    uniform vec4 uB;
 
-function seed(i, anywhere) {
-  pr[i] = RMAX * Math.sqrt(Math.random());
-  pth[i] = Math.random() * 2 * Math.PI;
-  px[i] = anywhere ? X0 + Math.random() * (X1 - X0) : X0;
-}
-for (let i = 0; i < N; i++) seed(i, true);
-
-function centerSpeed(x) { return 1 - A * (1 + x / Math.sqrt(x * x + R * R)); }
-function insideWeight(r0) {
-  const s = Math.min(Math.max((r0 / RU - 0.9) / 0.2, 0), 1);
-  return 1 - s * s * (3 - 2 * s);
-}
-function radiusAt(r0, x) {
-  const u = centerSpeed(x);
-  if (r0 < RU) return r0 / Math.sqrt(u);
-  return Math.sqrt(r0 * r0 + RU * RU * (1 / u - 1));
-}
-function speedAt(r0, x) { return 1 - insideWeight(r0) * (1 - centerSpeed(x)); }
-
-const STOPS = [[0x2b, 0x6c, 0xff], [0x22, 0xd3, 0xee], [0x4a, 0xde, 0x80], [0xfa, 0xcc, 0x15], [0xef, 0x44, 0x44]];
-function colorFor(s, out, o, fade) {
-  let t = Math.min(Math.max((s - SMIN) / (1 - SMIN), 0), 1) * (STOPS.length - 1);
-  const i = Math.min(Math.floor(t), STOPS.length - 2);
-  t -= i;
-  for (let c = 0; c < 3; c++) out[o + c] = (STOPS[i][c] + (STOPS[i + 1][c] - STOPS[i][c]) * t) / 255 * fade;
-}
-
-// Each streak is a camera-facing ribbon so it stays visibly thick at any zoom.
-const HALF_W = 0.013 * R;
-const lpos = new Float32Array(N * K * 2 * 3), lcol = new Float32Array(N * K * 2 * 3);
-const lidx = [];
-for (let i = 0; i < N; i++) {
-  for (let k = 0; k < K - 1; k++) {
-    const v = (i * K + k) * 2;
-    lidx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-  }
-}
-const lgeo = new THREE.BufferGeometry();
-lgeo.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
-lgeo.setAttribute('color', new THREE.BufferAttribute(lcol, 3));
-lgeo.setIndex(lidx);
-const streaks = new THREE.Mesh(lgeo, new THREE.MeshBasicMaterial({
-  vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-  side: THREE.DoubleSide, fog: false }));
-streaks.frustumCulled = false;
-scene.add(streaks);
-
-const tp = new Float32Array(K * 3), tc = new Float32Array(3);
-function updateFlow(dt) {
-  const cam = camera.position;
-  let o = 0;
-  for (let i = 0; i < N; i++) {
-    const s = speedAt(pr[i], px[i]);
-    px[i] += V * s * dt;
-    if (px[i] > 0) pth[i] += P.swirl * insideWeight(pr[i]) * dt;
-    if (px[i] > X1) seed(i, false);
-
-    const step = 0.06 * R * (0.4 + s);
-    const cs = Math.cos(pth[i]), sn = Math.sin(pth[i]);
-    for (let k = 0; k < K; k++) {
-      const x = px[i] - k * step;
-      const r = radiusAt(pr[i], x);
-      tp[3 * k] = x; tp[3 * k + 1] = r * cs; tp[3 * k + 2] = r * sn;
+    float uc(float x) { return 1.0 - uA * (1.0 + x / sqrt(x * x + 1.0)); }
+    float tubeR(float x) { return sqrt(1.0 - uA) / sqrt(uc(x)); }
+    float spd(vec2 p) {
+      float w = 1.0 - smoothstep(0.88, 1.12, abs(p.y) / tubeR(p.x));
+      return 1.0 - w * (1.0 - uc(p.x));
     }
-    for (let k = 0; k < K; k++) {
-      const a = 3 * Math.max(k - 1, 0), b = 3 * Math.min(k + 1, K - 1), q = 3 * k;
-      const tx = tp[a] - tp[b], ty = tp[a + 1] - tp[b + 1], tz = tp[a + 2] - tp[b + 2];
-      const vx = cam.x - tp[q], vy = cam.y - tp[q + 1], vz = cam.z - tp[q + 2];
-      let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
-      const w = HALF_W * (1 - 0.6 * k / K) / (Math.hypot(sx, sy, sz) || 1);
-      sx *= w; sy *= w; sz *= w;
-      colorFor(speedAt(pr[i], tp[q]), tc, 0, 1 - k / K);
-      for (let e = -1; e <= 1; e += 2) {
-        lpos[o] = tp[q] + e * sx; lpos[o + 1] = tp[q + 1] + e * sy; lpos[o + 2] = tp[q + 2] + e * sz;
-        lcol[o] = tc[0]; lcol[o + 1] = tc[1]; lcol[o + 2] = tc[2];
-        o += 3;
-      }
+    vec2 vel(vec2 p) {
+      float u = uc(p.x);
+      float du = -uA / pow(p.x * p.x + 1.0, 1.5);
+      float r = abs(p.y);
+      float slope = r < tubeR(p.x) ? -r * du / (2.0 * u) : -(1.0 - uA) * du / (2.0 * max(r, 0.001) * u * u);
+      float s = spd(p);
+      return vec2(s, s * slope * sign(p.y));
     }
-  }
-  lgeo.attributes.position.needsUpdate = true;
-  lgeo.attributes.color.needsUpdate = true;
-}
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    vec3 cmap(float t) {
+      float q = t * 4.0;
+      vec3 c = mix(vec3(0.169, 0.424, 1.0), vec3(0.133, 0.827, 0.933), clamp(q, 0.0, 1.0));
+      c = mix(c, vec3(0.290, 0.871, 0.502), clamp(q - 1.0, 0.0, 1.0));
+      c = mix(c, vec3(0.980, 0.800, 0.082), clamp(q - 2.0, 0.0, 1.0));
+      c = mix(c, vec3(0.937, 0.267, 0.267), clamp(q - 3.0, 0.0, 1.0));
+      return c;
+    }
+    void main() {
+      vec2 p = vP.xy / uR;
+      vec3 c = cmap(clamp((spd(p) - uSmin) / (1.0 - uSmin), 0.0, 1.0));
+
+      // Flowing grain so the map visibly moves with the local wind speed.
+      vec2 v = vel(p);
+      float T = 1.4;
+      float ph1 = fract(uT / T), ph2 = fract(uT / T + 0.5);
+      float n1 = noise((p - v * ph1 * T) * vec2(1.6, 11.0));
+      float n2 = noise((p - v * ph2 * T) * vec2(1.6, 11.0) + 7.3);
+      c *= 0.80 + 0.40 * mix(n1, n2, abs(2.0 * ph1 - 1.0));
+
+      float ax = smoothstep(uB.x, uB.x + 0.7 * uR, vP.x) * (1.0 - smoothstep(uB.y - 0.7 * uR, uB.y, vP.x));
+      float ay = 1.0 - smoothstep(uB.w - 0.5 * uR, uB.w, vP.y);
+      gl_FragColor = vec4(c, 0.84 * ax * ay);
+    }`,
+});
+const heat = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Y1 - Y0), heatMat);
+heat.position.set((X0 + X1) / 2, (Y0 + Y1) / 2, 0);
+scene.add(heat);
+
+function updateFlow(dt) { heatMat.uniforms.uT.value += dt * V / R; }
 
 const TAGS = [
-  { el: tagIn, p: new THREE.Vector3(-1.5 * R, -1.25 * R, 0) },
-  { el: tagOut, p: new THREE.Vector3(3.2 * R, 0, 0) },
+  { el: tagIn, p: new THREE.Vector3(-1.9 * R, 1.3 * R, 0) },
+  { el: tagOut, p: new THREE.Vector3(3.9 * R, 0, 0) },
 ];
 const tv = new THREE.Vector3();
 function placeTags() {

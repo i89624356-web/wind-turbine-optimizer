@@ -12,6 +12,8 @@ import matplotlib
 import plotly.graph_objects as go
 import streamlit.components.v1 as components
 from turbine_anim import turbine_animation_html
+from flow_maps import plot_flow_maps
+import io
 import os
 import sys
 from sklearn.ensemble import GradientBoostingRegressor
@@ -299,6 +301,15 @@ def plot_streamlines(camber, thickness, wind_speed, camber_pos=0.4, alpha_deg=5.
     return fig
 
 
+@st.cache_data(show_spinner=False, max_entries=64)
+def flow_maps_png(wind_speed, radius, thickness, camber, twist_root, tsr, cp):
+    fig, wake_mean = plot_flow_maps(wind_speed, radius, thickness, camber, twist_root, tsr, cp)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=110)
+    plt.close(fig)
+    return buf.getvalue(), float(wake_mean)
+
+
 def estimate_power(cp, wind_speed, radius, rho=1.225):
     """P = Cp * 0.5 * rho * A * V^3"""
     A = np.pi * radius ** 2
@@ -363,16 +374,24 @@ def main():
     with tab0:
         st.subheader("날개 형상 시각화")
 
-        st.markdown("#### 터빈 작동 애니메이션")
         dist = (((df["wind_speed_ms"] - wind_speed) / 21) ** 2
                 + ((df["radius_m"] - radius) / 4) ** 2
                 + ((df["thickness"] - thickness) / 0.12) ** 2
                 + ((df["camber"] - camber) / 0.08) ** 2
                 + ((df["twist_root_deg"] - twist_root) / 20) ** 2)
         user_tsr = float(df.loc[dist.idxmin(), "optimal_tsr"])
+
+        st.markdown("#### 풍속 분포 분석")
+        maps_png, wake_mean = flow_maps_png(wind_speed, radius, thickness, camber,
+                                            twist_root, user_tsr, float(user_cp))
+        st.image(maps_png)
+        st.caption("BEM으로 계산한 날개 위치별 감속률로 그린 풍속 분포입니다. (CFD 해석 결과가 아닌 이론 모델)")
+
+        st.markdown("#### 터빈 작동 애니메이션")
         components.html(
             turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
-                                   twist_root, user_cp, user_power, user_tsr),
+                                   twist_root, user_cp, user_power, user_tsr,
+                                   induction=(1 - wake_mean / wind_speed) / 2),
             height=610,
         )
 

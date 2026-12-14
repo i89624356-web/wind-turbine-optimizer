@@ -39,8 +39,8 @@ def blade_sections(naca4_coords, radius, thickness, camber, twist_root,
 
 
 def turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
-                           twist_root, cp, power_w, tsr):
-    a = induction_from_cp(cp)
+                           twist_root, cp, power_w, tsr, induction=None):
+    a = induction_from_cp(cp) if induction is None else float(induction)
     omega = tsr * wind_speed / radius
     params = {
         "V": float(wind_speed),

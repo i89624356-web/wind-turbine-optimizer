@@ -16,6 +16,7 @@ import io
 import os
 import sys
 from sklearn.ensemble import GradientBoostingRegressor
+from scipy.interpolate import RectBivariateSpline
 from sklearn.preprocessing import StandardScaler
 
 matplotlib.rcParams["axes.unicode_minus"] = False
@@ -300,6 +301,53 @@ def plot_streamlines(camber, thickness, wind_speed, camber_pos=0.4, alpha_deg=5.
     return fig
 
 
+def plot_cp_surface(df, ws):
+    """Cp surface over twist x camber at one wind speed, other variables fixed at the best design."""
+    sub = df[df["wind_speed_ms"] == ws]
+    best = sub.loc[sub["cp"].idxmax()]
+    sl = sub[(sub["radius_m"] == best["radius_m"]) & (sub["thickness"] == best["thickness"])]
+    piv = sl.pivot(index="camber", columns="twist_root_deg", values="cp")
+    tw, cb = piv.columns.values, piv.index.values * 100
+
+    spline = RectBivariateSpline(cb, tw, piv.values, kx=3, ky=3)
+    tw_f = np.linspace(tw.min(), tw.max(), 60)
+    cb_f = np.linspace(cb.min(), cb.max(), 60)
+    z = spline(cb_f, tw_f)
+    tw_g, cb_g = np.meshgrid(tw, cb)
+
+    fig = go.Figure()
+    fig.add_trace(go.Surface(
+        x=tw_f, y=cb_f, z=z, colorscale="Jet", opacity=0.95,
+        colorbar=dict(title="Cp", len=0.7),
+        contours=dict(z=dict(show=True, usecolormap=False, color="rgba(60,60,60,0.6)",
+                             start=float(z.min()), end=float(z.max()),
+                             size=float(z.max() - z.min()) / 12)),
+        hovertemplate="비틀림 %{x:.1f}°<br>곡률 %{y:.1f}%<br>Cp %{z:.3f}<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter3d(
+        x=tw_g.ravel(), y=cb_g.ravel(), z=piv.values.ravel(), mode="markers",
+        marker=dict(size=3, color="black"), name="BEM 계산값",
+        hovertemplate="비틀림 %{x:.0f}°<br>곡률 %{y:.0f}%<br>Cp %{z:.3f}<extra></extra>",
+    ))
+    fig.add_trace(go.Scatter3d(
+        x=[best["twist_root_deg"]], y=[best["camber"] * 100], z=[best["cp"]],
+        mode="markers+text", marker=dict(size=9, color="red", symbol="diamond"),
+        text=[f"최적 Cp {best['cp']:.3f}"], textposition="top center",
+        textfont=dict(size=16, color="red"), name="최적 형상",
+    ))
+    fig.update_layout(
+        title=dict(text=f"풍속 {ws:g} m/s · 날개 길이 {best['radius_m']:g} m · 두께 비율 {best['thickness']:g}"),
+        scene=dict(
+            xaxis_title="비틀림 각도 (deg)", yaxis_title="곡률 (%)", zaxis_title="Cp",
+            aspectmode="manual", aspectratio=dict(x=1, y=1, z=0.6),
+            camera=dict(eye=dict(x=-1.1, y=-1.35, z=0.8)),
+        ),
+        height=620, margin=dict(l=0, r=0, t=50, b=0),
+        legend=dict(orientation="h", y=0.02),
+    )
+    return fig
+
+
 def embed_html(html, height):
     # st.iframe replaces the deprecated components.html on newer Streamlit.
     if hasattr(st, "iframe"):
@@ -580,6 +628,12 @@ def main():
     # === 5. 최적 형상 탐색 및 결과 비교 ===
     with tab3:
         st.subheader("최적 형상 탐색 및 결과 비교")
+
+        st.markdown("#### Cp 곡면과 최적점 (드래그하여 회전)")
+        st.plotly_chart(plot_cp_surface(df, ws_selected), width="stretch", key="cp_surface")
+        st.caption(f"풍속 {ws_selected:g} m/s에서 날개 길이와 두께 비율을 최적값에 고정하고, "
+                   "비틀림 각도와 곡률에 따른 Cp를 곡면으로 나타냈습니다. "
+                   "검은 점은 BEM 계산값, 곡면은 그 사이를 매끄럽게 이은 것입니다.")
 
         # 풍속별 최적 형상 표
         st.markdown("#### 풍속별 최적 날개 형상")

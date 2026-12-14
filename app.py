@@ -10,6 +10,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib
 import plotly.graph_objects as go
+import streamlit.components.v1 as components
+from turbine_anim import turbine_animation_html
 import os
 import sys
 from sklearn.ensemble import GradientBoostingRegressor
@@ -360,6 +362,19 @@ def main():
     # === 2. 날개 형상 시각화 ===
     with tab0:
         st.subheader("날개 형상 시각화")
+
+        st.markdown("#### 터빈 작동 애니메이션")
+        dist = (((df["wind_speed_ms"] - wind_speed) / 21) ** 2
+                + ((df["radius_m"] - radius) / 4) ** 2
+                + ((df["thickness"] - thickness) / 0.12) ** 2
+                + ((df["camber"] - camber) / 0.08) ** 2
+                + ((df["twist_root_deg"] - twist_root) / 20) ** 2)
+        user_tsr = float(df.loc[dist.idxmin(), "optimal_tsr"])
+        components.html(
+            turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
+                                   twist_root, user_cp, user_power, user_tsr),
+            height=570,
+        )
 
         col_a, col_b = st.columns(2)
 

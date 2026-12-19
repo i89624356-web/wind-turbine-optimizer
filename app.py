@@ -12,6 +12,7 @@ import matplotlib
 import plotly.graph_objects as go
 from turbine_anim import turbine_animation_html
 from flow_maps import plot_flow_maps, WakeField
+import blade_config as cfg
 import base64
 import io
 import os
@@ -54,7 +55,12 @@ CP_TIE = 0.003  # Cp differences below the model's mean error are treated as a t
 
 @st.cache_data
 def load_sweep_data():
-    return pd.read_csv(os.path.join(OUTPUT_DIR, "sweep_results.csv"))
+    return pd.read_csv(cfg.CSV_PATH)
+
+
+def radius_range():
+    r = load_sweep_data()["radius_m"]
+    return float(r.min()), float(r.max())
 
 
 def _new_model():
@@ -65,7 +71,7 @@ def _new_model():
 @st.cache_resource
 def train_model():
     """Fit the Cp model on the BEM sweep; accuracy is measured on a 20 % hold-out first."""
-    df = pd.read_csv(os.path.join(OUTPUT_DIR, "sweep_results.csv"))
+    df = load_sweep_data()
     X, y = df[FEATURES].values, df["cp"].values
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42)
     pred = _new_model().fit(X_tr, y_tr).predict(X_te)
@@ -83,7 +89,8 @@ def cp_many(model, X):
 @st.cache_resource
 def candidate_shapes():
     """Every shape the input card can express (same steps as the inputs)."""
-    axes = (np.arange(3, 7.01, 0.5), np.arange(9, 22) / 100, np.arange(0, 9) / 100, np.arange(10, 31.0))
+    r_min, r_max = radius_range()
+    axes = (np.arange(r_min, r_max + 0.01, 0.5), np.arange(9, 22) / 100, np.arange(0, 9) / 100, np.arange(10, 31.0))
     return np.array(np.meshgrid(*axes, indexing="ij")).reshape(4, -1).T
 
 
@@ -309,7 +316,8 @@ def blade_outline(radius, thickness, camber, twist_root, n=60):
     frac = np.linspace(0, 1, n)
     r = radius * (0.1 + 0.9 * frac)
     tw = np.radians(twist_root + (2.0 - twist_root) * frac)
-    chord = (0.8 - 0.5 * frac) * radius / 5.0
+    c_root, c_tip = cfg.chords(radius)
+    chord = c_root + (c_tip - c_root) * frac
     width = chord * (np.cos(tw) + (thickness + camber) * np.sin(tw))
     width = width * (0.45 + 0.55 * np.clip(frac / 0.14, 0, 1))
     width = width * np.sqrt(np.clip(1 - np.clip((frac - 0.9) / 0.1, 0, 1) ** 2, 0, 1))
@@ -335,8 +343,9 @@ def blade_png_b64(radius, thickness, camber, twist_root):
     with plt.rc_context({"axes.grid": False}):
         fig, ax = plt.subplots(figsize=(1.1, 2.3))
         draw_blade(ax, radius, thickness, camber, twist_root, x0=0.3)
-        ax.set_xlim(-0.5, 2.3)
-        ax.set_ylim(-0.2, 7.1)
+        top = radius_range()[1] + 0.1
+        ax.set_xlim(-0.5, 0.38 * (top + 0.2) - 0.5)
+        ax.set_ylim(-0.2, top)
         ax.set_aspect("equal")
         ax.axis("off")
         buf = io.BytesIO()
@@ -383,6 +392,7 @@ def main():
     model, metrics = train_model()
     df = load_sweep_data()
     speeds = np.sort(df["wind_speed_ms"].unique())
+    r_min, r_max = radius_range()
 
     def cp_of(ws, r, t, c, tw):
         return float(cp_many(model, [[ws, r, t, c, tw]])[0])
@@ -398,7 +408,7 @@ def main():
             with st.form("inputs", border=False):
                 wind_speed = st.number_input("풍속 (m/s)", 4.0, 25.0, 8.0, 0.5, format="%.1f")
                 st.markdown('<div class="group-label">날개 형상 설계 변수</div>', unsafe_allow_html=True)
-                radius = st.number_input("날개 길이 (m)", 3.0, 7.0, 5.0, 0.5, format="%.1f")
+                radius = st.number_input("날개 길이 (m)", r_min, r_max, 5.0, 0.5, format="%.1f")
                 thickness = st.number_input("두께 비율 (%)", 9, 21, 15, 1,
                                             help="날개 단면의 최대 두께 ÷ 단면 길이") / 100
                 camber = st.number_input("곡률 정도 (%)", 0, 8, 4, 1,
@@ -429,7 +439,7 @@ def main():
         best_power = estimate_power(best["cp"], wind_speed, best["radius_m"])
 
         dist = (((df["wind_speed_ms"] - wind_speed) / 21) ** 2
-                + ((df["radius_m"] - radius) / 4) ** 2
+                + ((df["radius_m"] - radius) / (r_max - r_min)) ** 2
                 + ((df["thickness"] - thickness) / 0.12) ** 2
                 + ((df["camber"] - camber) / 0.08) ** 2
                 + ((df["twist_root_deg"] - twist_root) / 20) ** 2)
@@ -532,7 +542,7 @@ def main():
             card_title("6. 날개 형상별 변화에 따른 성능 비교", "(다른 변수는 현재 설정에 고정 · 동그라미 = 현재 설정)")
             base = dict(radius=radius, thickness=thickness, camber=camber, twist=twist_root)
             panels = [
-                ("radius", "날개 길이 변화", "날개 길이 (m)", np.arange(3, 7.01, 0.25), 1, "#2f7de1"),
+                ("radius", "날개 길이 변화", "날개 길이 (m)", np.arange(r_min, r_max + 0.01, 0.25), 1, "#2f7de1"),
                 ("thickness", "두께 비율 변화", "두께 비율 (%)", np.arange(0.09, 0.2101, 0.01), 100, "#2ca25f"),
                 ("camber", "곡률 변화", "곡률 정도 (%)", np.arange(0.0, 0.0801, 0.005), 100, "#f28c28"),
                 ("twist", "비틀림 각도 변화", "비틀림 각도 (°)", np.arange(10, 30.1, 1), 1, "#8e5bd0"),
@@ -582,9 +592,9 @@ def main():
                     for k, v in enumerate(picks):
                         p = {**base, name: v}
                         draw_blade(thumbs, p["radius"], p["thickness"], p["camber"], p["twist"],
-                                   x0=1.15 * k, lean_deg=-10)
-                    thumbs.set_xlim(-0.5, 4.1)
-                    thumbs.set_ylim(-0.3, 6.8)
+                                   x0=1.15 * k * r_max / 7, lean_deg=-10)
+                    thumbs.set_xlim(-0.5, 4.1 * r_max / 7)
+                    thumbs.set_ylim(-0.3, 0.97 * r_max)
                 thumbs.set_aspect("equal")
                 thumbs.grid(False)
                 thumbs.axis("off")
@@ -669,8 +679,10 @@ def main():
                 c: st.column_config.NumberColumn(format="%.1f")
                 for c in ("출력 (W)", "토크 (N·m)", "추력 (N)", "회전수 (rpm)")})
             st.caption("BEM(날개 요소 운동량 이론)으로 계산했습니다. 날개 끝·허브 손실 보정(Prandtl), "
-                       "NACA 4자리 단면, 공기 밀도 1.225 kg/m³, 날개 끝 비틀림 2° 고정. "
-                       "각 행은 그 형상·풍속에서 효율이 가장 높은 회전 속도(최적 TSR)의 결과입니다.")
+                       "NACA 4자리 단면, 공기 밀도 1.225 kg/m³, 날개 끝 비틀림 2° 고정, "
+                       + ("날개 폭은 길이와 관계없이 뿌리 0.8 m·끝 0.3 m로 고정. " if cfg.FIXED_CHORD
+                          else "날개 폭은 길이에 비례(5 m일 때 뿌리 0.8 m·끝 0.3 m). ")
+                       + "각 행은 그 형상·풍속에서 효율이 가장 높은 회전 속도(최적 TSR)의 결과입니다.")
             st.download_button("CSV로 내려받기", shown.to_csv(index=False).encode("utf-8-sig"),
                                "filtered_results.csv", "text/csv")
 

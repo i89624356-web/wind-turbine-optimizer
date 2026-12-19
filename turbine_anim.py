@@ -3,6 +3,8 @@
 import json
 import numpy as np
 
+import blade_config as cfg
+
 
 def induction_from_cp(cp):
     """Solve Cp = 4a(1-a)^2 for the axial induction factor a in [0, 1/3]."""
@@ -24,11 +26,12 @@ def blade_sections(naca4_coords, radius, thickness, camber, twist_root,
     cx = np.concatenate([xu, xl[-2:0:-1]])
     ct = np.concatenate([yu, yl[-2:0:-1]])
 
+    c_root, c_tip = cfg.chords(radius)
     sections = []
     for frac in np.linspace(0, 1, n_sections):
         r = radius * (0.1 + 0.9 * frac)
         tw = np.radians(twist_root + (twist_tip - twist_root) * frac)
-        chord = (0.8 - 0.5 * frac) * radius / 5.0
+        chord = c_root + (c_tip - c_root) * frac
         cc = (cx - 0.25) * chord
         tt = ct * chord
         x = cc * np.sin(tw) - tt * np.cos(tw)

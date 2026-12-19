@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from scipy.ndimage import gaussian_filter1d
 
+import blade_config as cfg
 from airfoil import AirfoilParams
 from bem import BladeDesign, solve_bem
 
@@ -13,10 +14,10 @@ class WakeField:
     def __init__(self, wind_speed, radius, thickness, camber, twist_root, tsr):
         airfoil = AirfoilParams(max_camber=camber, camber_pos=0.4 if camber > 0 else 0.0,
                                 thickness=thickness)
-        s = radius / 5.0
-        blade = BladeDesign(radius=radius, hub_radius=radius * 0.1, num_blades=3,
-                            twist_root=twist_root, twist_tip=2.0,
-                            chord_root=0.8 * s, chord_tip=0.3 * s, airfoil=airfoil)
+        c_root, c_tip = cfg.chords(radius)
+        blade = BladeDesign(radius=radius, hub_radius=radius * cfg.HUB_RATIO, num_blades=cfg.NUM_BLADES,
+                            twist_root=twist_root, twist_tip=cfg.TWIST_TIP,
+                            chord_root=c_root, chord_tip=c_tip, airfoil=airfoil)
         res = solve_bem(blade, wind_speed, tsr)
 
         self.V, self.R = wind_speed, radius

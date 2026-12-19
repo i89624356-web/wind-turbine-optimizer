@@ -142,7 +142,7 @@ camera.position.set(-4.6 * R, 1.5 * R, 6.4 * R);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.target.set(1.3 * R, -0.2 * R, 0);
 controls.enableDamping = true;
-controls.minDistance = 1.5 * R;
+controls.minDistance = 0.9 * R;
 controls.maxDistance = 14 * R;
 controls.maxPolarAngle = Math.PI * 0.55;
 
@@ -168,46 +168,55 @@ scene.add(grid);
 // Drawn after the wind volume so the turbine stays visible inside it.
 const white = new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide, transparent: true });
 
-const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * R, 0.08 * R, H - 0.3 * R, 24), white);
-tower.position.set(0.5 * R, -(H + 0.3 * R) / 2, 0);
+const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * R, 0.08 * R, H - 0.15 * R, 24), white);
+tower.position.set(0.4 * R, -(H + 0.15 * R) / 2, 0);
 scene.add(tower);
 
-// ---- See-through generator housing with a squirrel running in a wheel ----
-const HX = 0.5 * R, RW = 0.24 * R, SQ = 0.062 * R;
-const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, transparent: true });
-const housingGeo = new THREE.BoxGeometry(0.72 * R, 0.6 * R, 0.3 * R);
+// ---- Generator housing: solid from afar; zooming in close makes it see-through and reveals
+//      a squirrel running in a wheel inside ----
+const HX = 0.4 * R, RW = 0.12 * R, SQ = 0.031 * R, WZ = 0.035 * R;
+const inner = [];   // materials that only appear once the housing opens up
+const mat = (color) => {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.7, transparent: true, opacity: 0 });
+  inner.push(m);
+  return m;
+};
+const housingGeo = new THREE.CylinderGeometry(0.16 * R, 0.16 * R, 0.6 * R, 32);
 const housing = new THREE.Mesh(housingGeo, new THREE.MeshStandardMaterial({
-  color: 0xdfeaff, transparent: true, opacity: 0.16, depthWrite: false, roughness: 0.2 }));
+  color: 0xeef3fb, transparent: true, opacity: 1, depthWrite: false, roughness: 0.45, metalness: 0.1 }));
+housing.rotation.z = Math.PI / 2;
 housing.position.set(HX, 0, 0);
 housing.renderOrder = 3;
 scene.add(housing);
-const housingEdges = new THREE.LineSegments(new THREE.EdgesGeometry(housingGeo),
-  new THREE.LineBasicMaterial({ color: 0xeef3fb, transparent: true }));
+const edgeMat = new THREE.LineBasicMaterial({ color: 0xeef3fb, transparent: true, opacity: 0 });
+inner.push(edgeMat);
+const housingEdges = new THREE.LineSegments(new THREE.EdgesGeometry(housingGeo, 30), edgeMat);
+housingEdges.rotation.copy(housing.rotation);
 housingEdges.position.copy(housing.position);
 scene.add(housingEdges);
-const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * R, 0.02 * R, 0.5 * R, 12), mat(0x9aa7bd));
+const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * R, 0.012 * R, 0.3 * R, 12), mat(0x9aa7bd));
 shaft.rotation.z = Math.PI / 2;
 shaft.position.set(0.25 * R, 0, 0);
 scene.add(shaft);
 
 const wheel = new THREE.Group();
 const metal = mat(0xb8c4d8);
-for (const z of [-0.07 * R, 0.07 * R]) {
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(RW, 0.01 * R, 8, 48), metal);
+for (const z of [-WZ, WZ]) {
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(RW, 0.005 * R, 8, 48), metal);
   rim.position.z = z;
   wheel.add(rim);
 }
 for (let k = 0; k < 20; k++) {
-  const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.006 * R, 0.006 * R, 0.14 * R, 6), metal);
+  const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.003 * R, 0.003 * R, 2 * WZ, 6), metal);
   const th = k / 20 * 2 * Math.PI;
   rung.rotation.x = Math.PI / 2;
   rung.position.set(RW * Math.cos(th), RW * Math.sin(th), 0);
   wheel.add(rung);
 }
 for (let k = 0; k < 3; k++) {
-  const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * R, 0.005 * R, 2 * RW, 6), metal);
+  const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.0025 * R, 0.0025 * R, 2 * RW, 6), metal);
   spoke.rotation.z = k * Math.PI / 3;
-  spoke.position.z = -0.07 * R;
+  spoke.position.z = -WZ;
   wheel.add(spoke);
 }
 wheel.position.set(HX, 0, 0);
@@ -253,7 +262,15 @@ scene.add(squirrel);
 
 const WHEEL_SPEED = Math.min(Math.max(P.omega, 4), 12);
 let runT = 0;
+const housingCentre = new THREE.Vector3(HX, 0, 0);
 function updateSquirrel(dt) {
+  // 0 = far away (solid housing), 1 = zoomed in (see-through, squirrel visible)
+  const d = camera.position.distanceTo(housingCentre) / R;
+  let open = Math.min(Math.max((5.0 - d) / 1.8, 0), 1);
+  open = open * open * (3 - 2 * open);
+  housing.material.opacity = 1 - 0.88 * open;
+  for (const m of inner) m.opacity = open;
+  wheel.visible = squirrel.visible = shaft.visible = housingEdges.visible = open > 0.01;
   runT += dt * WHEEL_SPEED * 2.2;
   wheel.rotation.z += WHEEL_SPEED * dt;
   for (const L of legs) L.pivot.rotation.z = 0.75 * Math.sin(runT + L.phase);

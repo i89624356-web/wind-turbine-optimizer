@@ -68,6 +68,7 @@ def _key(ax, handles):
               columnspacing=1.0)
 
 
+@plt.rc_context({"axes.grid": False, "font.size": 10})
 def plot_flow_maps(wind_speed, radius, thickness, camber, twist_root, tsr, cp):
     wf = WakeField(wind_speed, radius, thickness, camber, twist_root, tsr)
     R, D = radius, 2 * radius
@@ -137,10 +138,10 @@ def plot_flow_maps(wind_speed, radius, thickness, camber, twist_root, tsr, cp):
         ax.grid(True, color="black", linestyle="--", linewidth=0.4, alpha=0.45)
         ax.tick_params(labelsize=9)
 
-    fig.tight_layout(rect=(0, 0.07, 1, 0.975))
+    fig.tight_layout(rect=(0, 0.1, 1, 0.975))
     for col in range(2):
         top = axes[0, col].get_position()
-        cax = fig.add_axes([top.x0, 0.035, top.width, 0.018])
+        cax = fig.add_axes([top.x0, 0.06, top.width, 0.018])
         cb = fig.colorbar(im, cax=cax, orientation="horizontal")
         cb.set_label("풍속 (m/s)", fontsize=10)
         cb.ax.tick_params(labelsize=9)

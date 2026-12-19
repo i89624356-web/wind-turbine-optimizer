@@ -110,9 +110,6 @@ function tile(k, v, unit, sub, hl) {
          '<small>' + unit + '</small></div><div class="s">' + sub + '</div></div>';
 }
 document.getElementById('hud').innerHTML =
-  tile('풍속', V.toFixed(1), 'm/s', '입력 조건', false) +
-  tile('발전 효율', (P.cp * 100).toFixed(1), '%', 'Cp ' + P.cp.toFixed(3) + ' · 한계 59.3%', true) +
-  tile('출력', P.kw.toFixed(1), 'kW', '날개 길이 ' + R.toFixed(1) + ' m', false) +
   tile('회전수', P.rpm.toFixed(0), 'rpm', 'TSR ' + P.tsr.toFixed(1), false);
 document.getElementById('lmin').textContent = (SMIN * V).toFixed(1);
 document.getElementById('lmax').textContent = V.toFixed(1);

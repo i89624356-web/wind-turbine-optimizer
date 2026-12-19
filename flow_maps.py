@@ -68,7 +68,7 @@ def _key(ax, handles):
               columnspacing=1.0)
 
 
-@plt.rc_context({"axes.grid": False, "font.size": 10})
+@plt.rc_context({"axes.grid": False, "font.size": 11.5})
 def plot_flow_maps(wind_speed, radius, thickness, camber, twist_root, tsr, cp):
     wf = WakeField(wind_speed, radius, thickness, camber, twist_root, tsr)
     R, D = radius, 2 * radius

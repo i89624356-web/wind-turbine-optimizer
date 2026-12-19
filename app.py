@@ -16,9 +16,12 @@ import base64
 import io
 import os
 import sys
-from sklearn.ensemble import GradientBoostingRegressor
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
 from scipy.interpolate import RectBivariateSpline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 matplotlib.rcParams["axes.unicode_minus"] = False
 matplotlib.rcParams.update({
@@ -53,24 +56,46 @@ def load_sweep_data():
     return pd.read_csv(os.path.join(OUTPUT_DIR, "sweep_results.csv"))
 
 
+def _new_model():
+    # Polynomial regression: smooth between the simulated grid points (a tree model gives stair-steps there).
+    return make_pipeline(StandardScaler(), PolynomialFeatures(4), Ridge(alpha=1e-3))
+
+
 @st.cache_resource
 def train_model():
-    """CSV data -> train model on startup"""
+    """Fit the Cp model on the BEM sweep; accuracy is measured on a 20 % hold-out first."""
     df = pd.read_csv(os.path.join(OUTPUT_DIR, "sweep_results.csv"))
-    X = df[FEATURES].values
-    y = df["cp"].values
-    scaler = StandardScaler()
-    X_s = scaler.fit_transform(X)
-    model = GradientBoostingRegressor(n_estimators=200, max_depth=6, learning_rate=0.1, random_state=42)
-    model.fit(X_s, y)
-    return model, scaler
+    X, y = df[FEATURES].values, df["cp"].values
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2, random_state=42)
+    pred = _new_model().fit(X_tr, y_tr).predict(X_te)
+    metrics = {"r2": float(r2_score(y_te, pred)),
+               "mae_pp": float(mean_absolute_error(y_te, pred) * 100),
+               "n_train": len(y_tr), "n_test": len(y_te)}
+    return _new_model().fit(X, y), metrics
 
 
-def predict_cp(model, scaler, wind_speed, radius, thickness, camber, twist_root):
-    """ML model prediction (instant)"""
-    X = np.array([[wind_speed, radius, thickness, camber, twist_root]])
-    X_s = scaler.transform(X)
-    return float(model.predict(X_s)[0])
+def cp_many(model, X):
+    """Predicted Cp for rows of [wind speed, length, thickness, camber, root twist]."""
+    return np.clip(model.predict(np.asarray(X, dtype=float)), 0, 0.593)
+
+
+@st.cache_resource
+def candidate_shapes():
+    """Every shape the input card can express (same steps as the inputs)."""
+    axes = (np.arange(3, 7.01, 0.5), np.arange(9, 22) / 100, np.arange(0, 9) / 100, np.arange(10, 31.0))
+    return np.array(np.meshgrid(*axes, indexing="ij")).reshape(4, -1).T
+
+
+@st.cache_data(show_spinner=False, max_entries=128)
+def best_shape(wind_speed):
+    """Shape with the highest predicted Cp at exactly this wind speed."""
+    model, _ = train_model()
+    shapes = candidate_shapes()
+    cp = cp_many(model, np.column_stack([np.full(len(shapes), wind_speed), shapes]))
+    i = int(np.argmax(cp))
+    r, t, c, tw = shapes[i]
+    return {"radius_m": float(r), "thickness": float(t), "camber": float(c),
+            "twist_root_deg": float(tw), "cp": float(cp[i])}
 
 
 def naca4_coords(max_camber, camber_pos, thickness, n_points=100):
@@ -138,7 +163,7 @@ def plot_cp_surface(df, ws):
         textfont=dict(size=16, color="red"), name="최적 형상",
     ))
     fig.update_layout(
-        title=dict(text=f"풍속 {ws:g} m/s · 날개 길이 {best['radius_m']:g} m · 두께 비율 {best['thickness']:g}"),
+        title=dict(text=f"풍속 {ws:g} m/s · 날개 길이 {best['radius_m']:g} m · 두께 비율 {best['thickness'] * 100:.0f} %"),
         scene=dict(
             xaxis_title="비틀림 각도 (deg)", yaxis_title="곡률 (%)", zaxis_title="Cp",
             aspectmode="manual", aspectratio=dict(x=1, y=1, z=0.6),
@@ -174,6 +199,19 @@ def estimate_power(cp, wind_speed, radius, rho=1.225):
     return cp * 0.5 * rho * A * wind_speed ** 3
 
 
+PLOT_VARS = {
+    "radius_m": ("날개 길이 (m)", 1),
+    "thickness": ("두께 비율 (%)", 100),
+    "camber": ("곡률 정도 (%)", 100),
+    "twist_root_deg": ("비틀림 각도 (°)", 1),
+    "optimal_tsr": ("최적 TSR", 1),
+}
+DATA_COLUMNS = {
+    "wind_speed_ms": "풍속 (m/s)", "radius_m": "날개 길이 (m)", "thickness": "두께 비율",
+    "camber": "곡률", "twist_root_deg": "비틀림 각도 (°)", "optimal_tsr": "최적 TSR",
+    "cp": "출력계수 Cp", "power_W": "출력 (W)", "torque_Nm": "토크 (N·m)",
+    "thrust_N": "추력 (N)", "rpm": "회전수 (rpm)", "ct": "추력계수 Ct",
+}
 LABELS = {
     "radius_m": "날개 길이 (m)",
     "thickness": "두께 비율",
@@ -231,6 +269,11 @@ PAGE_CSS = """
   .cmp .k { font-size: 0.86rem; font-weight: 700; color: #1b2a41; }
   .cmp .v { font-size: 1.5rem; font-weight: 700; color: #1b2a41; }
   .cmp.diff .k { color: #1f6fd6; font-weight: 500; }
+  .cmp-note { font-size: 0.82rem; color: #5b6b85; margin: 8px 2px 0; }
+  .model-box { font-size: 0.9rem; color: #1b2a41; line-height: 1.7; }
+  .model-box .k { color: #5b6b85; font-size: 0.82rem; }
+  .model-box > div { margin-bottom: 6px; }
+  .model-box b { color: #1f6fd6; }
   .cmp.diff .v { color: #1f6fd6; font-size: 1.25rem; padding-top: 3px; }
 </style>
 """
@@ -315,7 +358,7 @@ def shape_card(title, note, radius, thickness, camber, twist, cp, ws, kw, best=F
             <tr><td>비틀림 각도</td><td>{twist:.0f}°</td></tr>
           </table>
           <div class="eff">
-            <div class="eff-k">예상 발전 효율</div>
+            <div class="eff-k">예상 발전 효율 (Cp)</div>
             <div class="eff-v">{cp * 100:.1f} %</div>
             <div class="eff-s">({ws:g} m/s 기준)</div>
           </div>
@@ -330,12 +373,12 @@ def main():
     st.markdown(PAGE_CSS, unsafe_allow_html=True)
     st.markdown(HEADER_HTML, unsafe_allow_html=True)
 
-    model, scaler = train_model()
+    model, metrics = train_model()
     df = load_sweep_data()
     speeds = np.sort(df["wind_speed_ms"].unique())
 
     def cp_of(ws, r, t, c, tw):
-        return float(np.clip(predict_cp(model, scaler, ws, r, t, c, tw), 0, 0.593))
+        return float(cp_many(model, [[ws, r, t, c, tw]])[0])
 
     tab_home, tab_analysis, tab_data = st.tabs(["홈", "분석", "데이터"])
 
@@ -357,13 +400,22 @@ def main():
                                                    help="날개 뿌리 쪽 비틀림 각도 (날개 끝은 2°로 고정)"))
                 st.form_submit_button("▶  시뮬레이션 실행", type="primary", width="stretch")
 
+        with left, st.container(border=True, key="card_model"):
+            card_title("데이터 · 예측 모델")
+            st.markdown(html(f"""
+                <div class="model-box">
+                  <div><span class="k">데이터</span><br>BEM 시뮬레이션 <b>{len(df):,}건</b></div>
+                  <div><span class="k">예측 모델</span><br>4차 다항 회귀</div>
+                  <div><span class="k">검증 (학습에 안 쓴 {metrics['n_test']:,}건)</span><br>
+                  R² <b>{metrics['r2']:.3f}</b> · 평균 오차 <b>{metrics['mae_pp']:.2f} %p</b></div>
+                </div>"""), unsafe_allow_html=True)
+
         user_cp = cp_of(wind_speed, radius, thickness, camber, twist_root)
         user_power = estimate_power(user_cp, wind_speed, radius)
 
         ws_selected = speeds[np.argmin(np.abs(speeds - wind_speed))]
-        sub = df[df["wind_speed_ms"] == ws_selected]
-        best = sub.loc[sub["cp"].idxmax()]
-        best_power = estimate_power(best["cp"], ws_selected, best["radius_m"])
+        best = best_shape(float(wind_speed))
+        best_power = estimate_power(best["cp"], wind_speed, best["radius_m"])
 
         dist = (((df["wind_speed_ms"] - wind_speed) / 21) ** 2
                 + ((df["radius_m"] - radius) / 4) ** 2
@@ -391,27 +443,29 @@ def main():
             with top_r, st.container(border=True, key="card_compare"):
                 card_title("4. 형상별 발전 효율 비교")
                 st.markdown('<div class="sub-title">풍속에 따른 발전 효율 변화</div>', unsafe_allow_html=True)
-                best_curve = df[(df["radius_m"] == best["radius_m"]) & (df["thickness"] == best["thickness"])
-                                & (df["camber"] == best["camber"])
-                                & (df["twist_root_deg"] == best["twist_root_deg"])].sort_values("wind_speed_ms")
-                user_curve = [cp_of(v, radius, thickness, camber, twist_root) * 100 for v in speeds]
+                fine = np.linspace(speeds.min(), speeds.max(), 64)
+                user_curve = cp_many(model, [[v, radius, thickness, camber, twist_root] for v in fine]) * 100
+                env_x = np.unique(np.append(speeds, wind_speed))
+                env_y = [best_shape(float(v))["cp"] * 100 for v in env_x]
 
                 fig, ax = plt.subplots(figsize=(5.4, 4.0))
-                ax.plot(speeds, user_curve, "o-", color=USER_COLOR, linewidth=2.4, markersize=6,
-                        label="사용자 입력 형상")
-                ax.plot(best_curve["wind_speed_ms"], best_curve["cp"] * 100, "s-", color=BEST_COLOR,
-                        linewidth=2.4, markersize=6, label="최적 형상")
+                ax.axhline(59.3, color="#9aa5b8", linestyle=":", linewidth=1.4)
+                ax.text(speeds.max(), 59.5, "이론 한계 (베츠) 59.3 %", color="#6b778c", fontsize=10.5,
+                        ha="right", va="bottom")
+                ax.plot(env_x, env_y, "s--", color=BEST_COLOR, linewidth=2.2, markersize=6,
+                        label="풍속별 최적 형상")
+                ax.plot(fine, user_curve, "-", color=USER_COLOR, linewidth=2.6, label="사용자 입력 형상")
                 ax.axvline(wind_speed, color="#7a8699", linestyle="--", linewidth=1.2)
-                lo = min(min(user_curve), best_curve["cp"].min() * 100)
-                hi = max(max(user_curve), best_curve["cp"].max() * 100)
-                pad = max(hi - lo, 1.0) * 0.12
-                ax.set_ylim(lo - pad, hi + 2.2 * pad)
-                ax.text(wind_speed, hi + 2.0 * pad, f" 현재 풍속 {wind_speed:g} m/s", color="#4b5870",
-                        fontsize=11, va="top", ha="left" if wind_speed < 18 else "right")
+                lo = min(float(user_curve.min()) - 1.5, 45.0)
+                ax.set_ylim(lo, 62.5)
+                ax.text(wind_speed, lo + 0.03 * (62.5 - lo), f" 현재 풍속 {wind_speed:g} m/s", color="#4b5870",
+                        fontsize=11, va="bottom", ha="left" if wind_speed < 16 else "right")
                 ax.plot([wind_speed], [user_cp * 100], "o", color=USER_COLOR, markersize=11,
                         markeredgecolor="white", markeredgewidth=2, zorder=5)
+                ax.plot([wind_speed], [best["cp"] * 100], "s", color=BEST_COLOR, markersize=10,
+                        markeredgecolor="white", markeredgewidth=2, zorder=5)
                 ax.set_xlabel("풍속 (m/s)")
-                ax.set_ylabel("발전 효율 (%)")
+                ax.set_ylabel("발전 효율 Cp (%)")
                 ax.legend(loc="lower right", framealpha=0.95)
                 ax.spines[["top", "right"]].set_visible(False)
                 fig.tight_layout()
@@ -428,7 +482,7 @@ def main():
                     + shape_card("사용자 입력 형상", "현재 설정", radius, thickness, camber, twist_root,
                                  user_cp, wind_speed, user_power / 1000)
                     + shape_card("최적 형상", "해당 풍속에서 탐색된 결과", best["radius_m"], best["thickness"],
-                                 best["camber"], best["twist_root_deg"], best["cp"], ws_selected,
+                                 best["camber"], best["twist_root_deg"], best["cp"], wind_speed,
                                  best_power / 1000, best=True)
                     + "</div>"), unsafe_allow_html=True)
 
@@ -436,11 +490,15 @@ def main():
             with bottom_r, st.container(border=True, key="card_best"):
                 card_title("5. 최적 형상 탐색 결과")
                 gain = (best["cp"] - user_cp) * 100
-                arrow = "↗" if gain >= 0 else "↘"
+                diff_text = f"↗ {gain:+.1f} %p" if gain >= 0.05 else "최적과 같음"
+                length_note = ("출력 차이에는 날개 길이 차이(쓸어내는 면적)가 함께 들어 있습니다. "
+                               "형상만의 효과는 효율 차이로 보세요."
+                               if abs(best["radius_m"] - radius) > 1e-9 else
+                               "날개 길이가 같으므로 출력 차이는 형상 차이만의 효과입니다.")
                 st.markdown(html(f"""
                     <div class="best-msg">
                       {TURBINE_ICON.replace('#fff', '#1f6fd6')}
-                      <div>입력한 조건(풍속 {ws_selected:g} m/s)에서<br>
+                      <div>입력한 조건(풍속 {wind_speed:g} m/s)에서<br>
                       가장 높은 발전 효율을 보이는 최적 형상은<br>
                       <b>날개 길이 {best['radius_m']:.1f} m, 두께 비율 {best['thickness'] * 100:.0f} %,</b><br>
                       <b>곡률 정도 {best['camber'] * 100:.0f} %, 비틀림 각도 {best['twist_root_deg']:.0f}°</b> 입니다.</div>
@@ -449,13 +507,14 @@ def main():
                     <div class="cmp-row">
                       <div class="cmp"><div class="k">사용자 입력 형상</div><div class="v">{user_cp * 100:.1f} %</div></div>
                       <div class="cmp"><div class="k">최적 형상</div><div class="v">{best['cp'] * 100:.1f} %</div></div>
-                      <div class="cmp diff"><div class="k">효율 차이</div><div class="v">{arrow} {gain:+.1f} %p</div></div>
+                      <div class="cmp diff"><div class="k">효율 차이</div><div class="v">{diff_text}</div></div>
                     </div>
                     <div class="cmp-row" style="margin-top:8px">
                       <div class="cmp"><div class="k">발전 출력</div><div class="v">{user_power / 1000:.1f} kW</div></div>
                       <div class="cmp"><div class="k">발전 출력</div><div class="v">{best_power / 1000:.1f} kW</div></div>
                       <div class="cmp diff"><div class="k">출력 차이</div><div class="v">{(best_power - user_power) / 1000:+.1f} kW</div></div>
-                    </div>"""), unsafe_allow_html=True)
+                    </div>
+                    <div class="cmp-note">{length_note}</div>"""), unsafe_allow_html=True)
 
         # === 6. 날개 형상별 변화에 따른 성능 비교 ===
         with st.container(border=True, key="card_sweep"):
@@ -467,38 +526,61 @@ def main():
                 ("camber", "곡률 변화", "곡률 정도 (%)", np.arange(0.0, 0.0801, 0.005), 100, "#f28c28"),
                 ("twist", "비틀림 각도 변화", "비틀림 각도 (°)", np.arange(10, 30.1, 1), 1, "#8e5bd0"),
             ]
-            fig = plt.figure(figsize=(14, 2.75))
-            grid = fig.add_gridspec(1, 8, width_ratios=[3, 1.3] * 4, wspace=0.22)
+            order = ["radius", "thickness", "camber", "twist"]
+            curves = []
+            for name, _, _, values, _, _ in panels:
+                rows = [[wind_speed] + [v if k == name else base[k] for k in order] for v in values]
+                curves.append(cp_many(model, rows) * 100)
+            y_lo = min(c.min() for c in curves)
+            y_hi = max(c.max() for c in curves)
+            y_pad = max(y_hi - y_lo, 2.0) * 0.08
+
+            fig = plt.figure(figsize=(14, 2.9))
+            grid = fig.add_gridspec(1, 8, width_ratios=[3, 1.15] * 4, wspace=0.2)
             for i, (name, title, xlabel, values, scale, color) in enumerate(panels):
                 ax = fig.add_subplot(grid[0, 2 * i])
-                cps = []
-                for v in values:
-                    p = {**base, name: v}
-                    cps.append(cp_of(wind_speed, p["radius"], p["thickness"], p["camber"], p["twist"]) * 100)
-                ax.plot(values * scale, cps, "-", color=color, linewidth=2.4)
-                now = cp_of(wind_speed, radius, thickness, camber, twist_root) * 100
-                ax.plot([base[name] * scale], [now], "o", color=color, markersize=9,
+                ax.plot(values * scale, curves[i], "-", color=color, linewidth=2.6)
+                ax.plot([base[name] * scale], [user_cp * 100], "o", color=color, markersize=9,
                         markeredgecolor="white", markeredgewidth=1.8, zorder=5)
                 ax.spines[["top", "right"]].set_visible(False)
                 ax.axvline(base[name] * scale, color="#7a8699", linestyle="--", linewidth=1.1)
-                ax.set_title(title, loc="left", fontsize=13, fontweight="bold", color="#1b2a41")
-                ax.set_xlabel(xlabel, fontsize=11.5)
-                ax.tick_params(labelsize=10.5)
+                ax.set_ylim(y_lo - y_pad, y_hi + y_pad)
+                ax.set_title(title, loc="left", fontsize=13.5, fontweight="bold", color="#1b2a41")
+                ax.set_xlabel(xlabel, fontsize=12)
+                ax.tick_params(labelsize=11.5)
                 if i == 0:
-                    ax.set_ylabel("발전 효율 (%)", fontsize=11.5)
+                    ax.set_ylabel("발전 효율 (%)", fontsize=12)
+                else:
+                    ax.tick_params(labelleft=False)
 
                 thumbs = fig.add_subplot(grid[0, 2 * i + 1])
-                for k, v in enumerate([values[0], values[len(values) // 2], values[-1]]):
-                    p = {**base, name: v}
-                    draw_blade(thumbs, p["radius"], p["thickness"], p["camber"], p["twist"], x0=1.15 * k, lean_deg=-10)
-                thumbs.set_xlim(-0.5, 4.1)
-                thumbs.set_ylim(-0.3, 6.8)
+                picks = [values[0], values[len(values) // 2], values[-1]]
+                if name in ("thickness", "camber"):
+                    # Cross-sections show these two variables; the front view barely changes.
+                    for k, v in enumerate(picks):
+                        p = {**base, name: v}
+                        xu, yu, xl, yl = naca4_coords(p["camber"], 0.4 if p["camber"] > 0 else 0, p["thickness"])
+                        y0 = 0.62 * (2 - k)
+                        thumbs.fill(np.concatenate([xu, xl[::-1]]), np.concatenate([yu, yl[::-1]]) + y0,
+                                    color="#c9ced6", edgecolor="#8a929e", linewidth=0.9)
+                        thumbs.text(0.5, y0 - 0.13, f"{v * scale:.0f} %", ha="center", va="top",
+                                    fontsize=9.5, color="#5b6b85")
+                    thumbs.set_xlim(-0.08, 1.08)
+                    thumbs.set_ylim(-0.42, 1.5)
+                else:
+                    for k, v in enumerate(picks):
+                        p = {**base, name: v}
+                        draw_blade(thumbs, p["radius"], p["thickness"], p["camber"], p["twist"],
+                                   x0=1.15 * k, lean_deg=-10)
+                    thumbs.set_xlim(-0.5, 4.1)
+                    thumbs.set_ylim(-0.3, 6.8)
                 thumbs.set_aspect("equal")
                 thumbs.grid(False)
                 thumbs.axis("off")
             fig.subplots_adjust(left=0.045, right=0.995, top=0.87, bottom=0.21)
             st.pyplot(fig)
             plt.close(fig)
+            st.caption("네 그래프의 세로축 범위를 같게 맞췄습니다. 선이 크게 움직이는 변수일수록 효율에 미치는 영향이 큽니다.")
 
     # === 분석 ===
     with tab_analysis:
@@ -513,13 +595,13 @@ def main():
             st.caption("BEM으로 계산한 날개 위치별 감속률로 그린 풍속 분포입니다. (CFD 해석이 아닌 이론 모델)")
 
         with st.container(border=True, key="card_surface"):
-            card_title(f"효율 곡면과 최적점 (풍속 {ws_selected:g} m/s)")
+            card_title(f"효율 곡면과 최적점", f"(시뮬레이션 데이터 · 풍속 {ws_selected:g} m/s)")
             st.plotly_chart(plot_cp_surface(df, ws_selected), width="stretch", key="cp_surface")
             st.caption("날개 길이와 두께 비율은 최적값에 고정했습니다. 검은 점은 BEM 계산값, "
                        "곡면은 그 사이를 매끄럽게 이은 것입니다. 드래그하면 회전합니다.")
 
         with st.container(border=True, key="card_table"):
-            card_title("풍속별 최적 날개 형상")
+            card_title("풍속별 최적 날개 형상", "(시뮬레이션한 625가지 형상 중 1위)")
             optimal = df.loc[df.groupby("wind_speed_ms")["cp"].idxmax()].reset_index(drop=True)
             table = pd.DataFrame({
                 "풍속 (m/s)": optimal["wind_speed_ms"],
@@ -536,23 +618,27 @@ def main():
                 fmt[c] = st.column_config.NumberColumn(format="%.1f")
             st.dataframe(table, width="stretch", hide_index=True, column_config=fmt)
 
-            changing = [c for c in LABELS if optimal[c].nunique() > 1]
-            fixed = [c for c in LABELS if optimal[c].nunique() == 1]
+            changing = [c for c in PLOT_VARS if optimal[c].nunique() > 1]
+            fixed = [c for c in PLOT_VARS if optimal[c].nunique() == 1]
             if changing:
                 st.markdown('<div class="sub-title">풍속에 따라 달라지는 최적 설계 변수</div>',
                             unsafe_allow_html=True)
                 fig, axes = plt.subplots(1, len(changing), figsize=(15, 3.4), squeeze=False)
                 for ax, c in zip(axes[0], changing):
-                    ax.plot(optimal["wind_speed_ms"], optimal[c], "o-", color=USER_COLOR,
+                    label, scale = PLOT_VARS[c]
+                    ax.plot(optimal["wind_speed_ms"], optimal[c] * scale, "o-", color=USER_COLOR,
                             markersize=7, linewidth=2.2)
                     ax.set_xlabel("풍속 (m/s)")
-                    ax.set_ylabel(LABELS[c])
+                    ax.set_ylabel(label)
                 fig.tight_layout()
                 st.pyplot(fig)
                 plt.close(fig)
+            notes = []
             if fixed:
-                st.caption("모든 풍속에서 같았던 변수: "
-                           + ", ".join(f"{LABELS[c]} = {optimal[c].iloc[0]:g}" for c in fixed))
+                notes.append("모든 풍속에서 같았던 변수: "
+                             + ", ".join(f"{PLOT_VARS[c][0]} = {optimal[c].iloc[0] * PLOT_VARS[c][1]:g}" for c in fixed))
+            notes.append("상위 형상들의 효율 차이는 0.1 %p 안팎이라, 1위가 바뀌는 구간은 사실상 동률입니다.")
+            st.caption(" · ".join(notes))
 
     # === 데이터 ===
     with tab_data:
@@ -565,8 +651,16 @@ def main():
 
             filtered = df[df["wind_speed_ms"].between(*ws_range) & (df["cp"] >= cp_min)]
             st.caption(f"조건에 맞는 데이터: {len(filtered):,}건")
-            st.dataframe(filtered, width="stretch", hide_index=True)
-            st.download_button("CSV로 내려받기", filtered.to_csv(index=False).encode("utf-8-sig"),
+            shown = filtered[list(DATA_COLUMNS)].rename(columns=DATA_COLUMNS)
+            st.dataframe(shown, width="stretch", hide_index=True, column_config={
+                c: st.column_config.NumberColumn(format="%.3f")
+                for c in ("최적 TSR", "출력계수 Cp", "추력계수 Ct")} | {
+                c: st.column_config.NumberColumn(format="%.1f")
+                for c in ("출력 (W)", "토크 (N·m)", "추력 (N)", "회전수 (rpm)")})
+            st.caption("BEM(날개 요소 운동량 이론)으로 계산했습니다. 날개 끝·허브 손실 보정(Prandtl), "
+                       "NACA 4자리 단면, 공기 밀도 1.225 kg/m³, 날개 끝 비틀림 2° 고정. "
+                       "각 행은 그 형상·풍속에서 효율이 가장 높은 회전 속도(최적 TSR)의 결과입니다.")
+            st.download_button("CSV로 내려받기", shown.to_csv(index=False).encode("utf-8-sig"),
                                "filtered_results.csv", "text/csv")
 
 

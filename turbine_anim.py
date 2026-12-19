@@ -39,7 +39,8 @@ def blade_sections(naca4_coords, radius, thickness, camber, twist_root,
 
 
 def turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
-                           twist_root, cp, power_w, tsr, induction=None):
+                           twist_root, cp, power_w, tsr, induction=None,
+                           height=600, compact=False):
     a = induction_from_cp(cp) if induction is None else float(induction)
     omega = tsr * wind_speed / radius
     params = {
@@ -54,11 +55,13 @@ def turbine_animation_html(naca4_coords, wind_speed, radius, thickness, camber,
         "swirl": 2 * a * (1 - a) / max(tsr, 1.0) ** 2 * omega,
         "sections": blade_sections(naca4_coords, radius, thickness, camber, twist_root),
     }
-    return _TEMPLATE.replace("__PARAMS__", json.dumps(params))
+    return (_TEMPLATE.replace("__PARAMS__", json.dumps(params))
+            .replace("__HEIGHT__", str(int(height)))
+            .replace("__CLASS__", "compact" if compact else ""))
 
 
 _TEMPLATE = r"""
-<div id="wrap">
+<div id="wrap" class="__CLASS__">
   <canvas id="c"></canvas>
   <div id="hud"></div>
   <div class="tag" id="tagIn"></div>
@@ -74,7 +77,7 @@ _TEMPLATE = r"""
 </div>
 <style>
   html, body { margin: 0; background: transparent; }
-  #wrap { position: relative; width: 100%; height: 600px; background: #0b1220; border-radius: 12px;
+  #wrap { position: relative; width: 100%; height: __HEIGHT__px; background: #0b1220; border-radius: 12px;
           overflow: hidden; font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; color: #dbe7ff; }
   #c { width: 100%; height: 100%; display: block; }
   #hud { position: absolute; left: 14px; top: 14px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100% - 28px); }
@@ -96,6 +99,14 @@ _TEMPLATE = r"""
   .ll.sub { font-weight: 400; font-size: 11px; color: #9fb4d9; }
   #ctrl { position: absolute; left: 16px; bottom: 12px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
   #note { position: absolute; right: 16px; bottom: 14px; font-size: 11px; color: #8fa3c8; }
+  .compact #note { display: none; }
+  .compact .tag { font-size: 12px; padding: 3px 10px; border-width: 1.5px; }
+  .compact .tag small { font-size: 10.5px; }
+  .compact #legend { width: 150px; font-size: 11.5px; right: 10px; bottom: 10px; padding: 6px 10px; }
+  .compact .tile { padding: 5px 10px; min-width: 70px; }
+  .compact .tile .v { font-size: 19px; }
+  .compact #ctrl { font-size: 11.5px; }
+  .compact #ctrl input { width: 90px; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>

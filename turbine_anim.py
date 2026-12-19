@@ -72,7 +72,6 @@ _TEMPLATE = r"""
     <div class="ll"><span id="lmin"></span><span id="lmax"></span></div>
     <div class="ll sub"><span>느림</span><span>빠름</span></div>
   </div>
-  <div id="ctrl">재생 속도 <input type="range" id="spd" min="0.05" max="1" step="0.05" value="0.3"> <span id="spdv"></span></div>
   <div id="note">BEM 운동량 이론 기반 개략 시각화 (CFD 아님) · 드래그: 회전 · 휠: 확대</div>
 </div>
 <style>
@@ -331,14 +330,9 @@ function placeTags() {
   }
 }
 
-const spd = document.getElementById('spd'), spdv = document.getElementById('spdv');
-function showSpeed() { spdv.textContent = 'x' + parseFloat(spd.value).toFixed(2); }
-spd.addEventListener('input', showSpeed);
-showSpeed();
-
 const clock = new THREE.Clock();
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05) * parseFloat(spd.value);
+  const dt = Math.min(clock.getDelta(), 0.05);  // real-time playback (x1)
   rotor.rotation.x -= P.omega * dt;
   updateFlow(dt);
   controls.update();

@@ -186,16 +186,24 @@ USER_COLOR, BEST_COLOR = "#2f7de1", "#f28c28"
 PAGE_CSS = """
 <style>
   .stApp { background: #f2f5fa; }
-  .block-container { padding-top: 3.2rem; padding-bottom: 2rem; max-width: 1560px; }
+  [data-testid="stHeader"] { display: none; }
+  .block-container { padding-top: 1.1rem; padding-bottom: 2rem; max-width: 1560px; }
+  [data-testid="stWidgetLabel"] p { font-size: 0.98rem; font-weight: 600; color: #1b2a41; }
+  [data-testid="stNumberInput"] input { font-size: 1.05rem; font-weight: 600; background: #fff; }
+  [data-testid="stNumberInput"] [data-baseweb="input"] { border: 1px solid #c9d6ea; }
+  .st-key-card_visual, .st-key-card_compare { min-height: 452px; }
+  .st-key-card_result, .st-key-card_best { min-height: 416px; }
+  .group-label { font-weight: 700; color: #1f6fd6; font-size: 0.9rem; border-top: 1px solid #e3eaf5;
+                 padding-top: 12px; margin: 4px 0 8px; }
   .app-header { background: #1e3557; color: #fff; border-radius: 8px; padding: 14px 24px;
                 display: flex; align-items: center; gap: 16px; margin-bottom: 4px; }
   .app-header .t { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.01em; }
   [class*="st-key-card"] { background: #fff; border: 1px solid #d3dff0 !important; border-radius: 8px; }
-  .card-title { font-size: 1.12rem; font-weight: 700; color: #1b2a41; border-bottom: 1px solid #e3eaf5;
+  .card-title { font-size: 1.2rem; font-weight: 700; color: #1b2a41; border-bottom: 1px solid #e3eaf5;
                 padding-bottom: 8px; margin-bottom: 2px; }
   .card-title small { font-size: 0.85rem; font-weight: 400; color: #5b6b85; margin-left: 6px; }
   .sub-title { font-weight: 700; color: #1b2a41; margin: 2px 0 0 4px; }
-  [role="tab"] p { font-size: 1.02rem; font-weight: 600; }
+  [role="tab"] p { font-size: 1.1rem; font-weight: 700; }
 
   .shape-row { display: flex; gap: 14px; flex-wrap: wrap; }
   .shape-card { flex: 1 1 260px; border: 1px solid #dfe7f3; border-radius: 8px; padding: 10px 12px; }
@@ -203,18 +211,19 @@ PAGE_CSS = """
   .shape-head { font-weight: 700; color: #1b2a41; margin-bottom: 8px; }
   .shape-head span { font-weight: 400; font-size: 0.82rem; color: #5b6b85; }
   .shape-body { display: flex; gap: 12px; align-items: stretch; }
-  .shape-body img { width: 84px; border: 1px solid #e3eaf5; border-radius: 6px; background: #fff; object-fit: contain; }
+  .shape-body img { width: 78px; border: 1px solid #e3eaf5; border-radius: 6px; background: #fff; object-fit: contain; }
   .shape-right { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-  table.spec { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-  table.spec td { border: 1px solid #e3eaf5; padding: 5px 10px; color: #1b2a41; }
-  table.spec td:last-child { text-align: center; }
+  table.spec { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  table.spec td { border: 1px solid #e3eaf5; padding: 5px 9px; color: #1b2a41; white-space: nowrap; }
+  table.spec td:first-child { color: #5b6b85; }
+  table.spec td:last-child { text-align: center; font-weight: 700; }
   .eff { background: #f1f6fd; border: 1px solid #dbe6f6; border-radius: 6px; padding: 8px 12px; }
   .eff-k { font-size: 0.85rem; font-weight: 700; color: #1b2a41; }
-  .eff-v { font-size: 1.7rem; font-weight: 700; color: #1f6fd6; line-height: 1.25; }
+  .eff-v { font-size: 1.9rem; font-weight: 700; color: #1f6fd6; line-height: 1.25; }
   .eff-s { font-size: 0.8rem; color: #5b6b85; }
 
   .best-msg { background: #eef4fc; border-radius: 8px; padding: 14px 16px; display: flex; gap: 16px;
-              align-items: center; color: #1b2a41; line-height: 1.75; }
+              align-items: center; color: #1b2a41; line-height: 1.75; font-size: 1.02rem; }
   .best-msg b { color: #1f6fd6; }
   .cmp-title { font-weight: 700; color: #1b2a41; margin: 12px 0 6px 2px; }
   .cmp-row { display: flex; gap: 8px; }
@@ -276,8 +285,8 @@ def blade_png_b64(radius, thickness, camber, twist_root):
     with plt.rc_context({"axes.grid": False}):
         fig, ax = plt.subplots(figsize=(1.1, 2.3))
         draw_blade(ax, radius, thickness, camber, twist_root, x0=0.3)
-        ax.set_xlim(-0.6, 2.6)
-        ax.set_ylim(-0.3, 6.8)
+        ax.set_xlim(-0.5, 2.3)
+        ax.set_ylim(-0.2, 7.1)
         ax.set_aspect("equal")
         ax.axis("off")
         buf = io.BytesIO()
@@ -338,7 +347,7 @@ def main():
             card_title("1. 입력 설정")
             with st.form("inputs", border=False):
                 wind_speed = st.number_input("풍속 (m/s)", 4.0, 25.0, 8.0, 0.5, format="%.1f")
-                st.markdown("**날개 형상 설계 변수**")
+                st.markdown('<div class="group-label">날개 형상 설계 변수</div>', unsafe_allow_html=True)
                 radius = st.number_input("날개 길이 (m)", 3.0, 7.0, 5.0, 0.5, format="%.1f")
                 thickness = st.number_input("두께 비율 (%)", 9, 21, 15, 1,
                                             help="날개 단면의 최대 두께 ÷ 단면 길이") / 100
@@ -387,15 +396,24 @@ def main():
                                 & (df["twist_root_deg"] == best["twist_root_deg"])].sort_values("wind_speed_ms")
                 user_curve = [cp_of(v, radius, thickness, camber, twist_root) * 100 for v in speeds]
 
-                fig, ax = plt.subplots(figsize=(6.4, 4.75))
-                ax.plot(speeds, user_curve, "o-", color=USER_COLOR, linewidth=2.2, markersize=6,
+                fig, ax = plt.subplots(figsize=(5.4, 4.0))
+                ax.plot(speeds, user_curve, "o-", color=USER_COLOR, linewidth=2.4, markersize=6,
                         label="사용자 입력 형상")
                 ax.plot(best_curve["wind_speed_ms"], best_curve["cp"] * 100, "s-", color=BEST_COLOR,
-                        linewidth=2.2, markersize=6, label=f"최적 형상 ({ws_selected:g} m/s 기준)")
+                        linewidth=2.4, markersize=6, label="최적 형상")
                 ax.axvline(wind_speed, color="#7a8699", linestyle="--", linewidth=1.2)
+                lo = min(min(user_curve), best_curve["cp"].min() * 100)
+                hi = max(max(user_curve), best_curve["cp"].max() * 100)
+                pad = max(hi - lo, 1.0) * 0.12
+                ax.set_ylim(lo - pad, hi + 2.2 * pad)
+                ax.text(wind_speed, hi + 2.0 * pad, f" 현재 풍속 {wind_speed:g} m/s", color="#4b5870",
+                        fontsize=11, va="top", ha="left" if wind_speed < 18 else "right")
+                ax.plot([wind_speed], [user_cp * 100], "o", color=USER_COLOR, markersize=11,
+                        markeredgecolor="white", markeredgewidth=2, zorder=5)
                 ax.set_xlabel("풍속 (m/s)")
                 ax.set_ylabel("발전 효율 (%)")
-                ax.legend(loc="lower right")
+                ax.legend(loc="lower right", framealpha=0.95)
+                ax.spines[["top", "right"]].set_visible(False)
                 fig.tight_layout()
                 st.pyplot(fig)
                 plt.close(fig)
@@ -441,7 +459,7 @@ def main():
 
         # === 6. 날개 형상별 변화에 따른 성능 비교 ===
         with st.container(border=True, key="card_sweep"):
-            card_title("6. 날개 형상별 변화에 따른 성능 비교", "(다른 변수는 현재 설정에 고정한 시뮬레이션 결과)")
+            card_title("6. 날개 형상별 변화에 따른 성능 비교", "(다른 변수는 현재 설정에 고정 · 동그라미 = 현재 설정)")
             base = dict(radius=radius, thickness=thickness, camber=camber, twist=twist_root)
             panels = [
                 ("radius", "날개 길이 변화", "날개 길이 (m)", np.arange(3, 7.01, 0.25), 1, "#2f7de1"),
@@ -449,7 +467,7 @@ def main():
                 ("camber", "곡률 변화", "곡률 정도 (%)", np.arange(0.0, 0.0801, 0.005), 100, "#f28c28"),
                 ("twist", "비틀림 각도 변화", "비틀림 각도 (°)", np.arange(10, 30.1, 1), 1, "#8e5bd0"),
             ]
-            fig = plt.figure(figsize=(17, 2.9))
+            fig = plt.figure(figsize=(14, 2.75))
             grid = fig.add_gridspec(1, 8, width_ratios=[3, 1.3] * 4, wspace=0.22)
             for i, (name, title, xlabel, values, scale, color) in enumerate(panels):
                 ax = fig.add_subplot(grid[0, 2 * i])
@@ -457,13 +475,17 @@ def main():
                 for v in values:
                     p = {**base, name: v}
                     cps.append(cp_of(wind_speed, p["radius"], p["thickness"], p["camber"], p["twist"]) * 100)
-                ax.plot(values * scale, cps, "o-", color=color, linewidth=2, markersize=3.5)
+                ax.plot(values * scale, cps, "-", color=color, linewidth=2.4)
+                now = cp_of(wind_speed, radius, thickness, camber, twist_root) * 100
+                ax.plot([base[name] * scale], [now], "o", color=color, markersize=9,
+                        markeredgecolor="white", markeredgewidth=1.8, zorder=5)
+                ax.spines[["top", "right"]].set_visible(False)
                 ax.axvline(base[name] * scale, color="#7a8699", linestyle="--", linewidth=1.1)
-                ax.set_title("· " + title, loc="left", fontsize=13, fontweight="bold")
-                ax.set_xlabel(xlabel, fontsize=10.5)
-                ax.tick_params(labelsize=10)
+                ax.set_title(title, loc="left", fontsize=13, fontweight="bold", color="#1b2a41")
+                ax.set_xlabel(xlabel, fontsize=11.5)
+                ax.tick_params(labelsize=10.5)
                 if i == 0:
-                    ax.set_ylabel("발전 효율 (%)", fontsize=10.5)
+                    ax.set_ylabel("발전 효율 (%)", fontsize=11.5)
 
                 thumbs = fig.add_subplot(grid[0, 2 * i + 1])
                 for k, v in enumerate([values[0], values[len(values) // 2], values[-1]]):
@@ -474,7 +496,7 @@ def main():
                 thumbs.set_aspect("equal")
                 thumbs.grid(False)
                 thumbs.axis("off")
-            fig.subplots_adjust(left=0.04, right=0.995, top=0.86, bottom=0.2)
+            fig.subplots_adjust(left=0.045, right=0.995, top=0.87, bottom=0.21)
             st.pyplot(fig)
             plt.close(fig)
 

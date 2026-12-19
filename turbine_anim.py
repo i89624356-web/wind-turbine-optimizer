@@ -168,13 +168,99 @@ scene.add(grid);
 // Drawn after the wind volume so the turbine stays visible inside it.
 const white = new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide, transparent: true });
 
-const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.045 * R, 0.08 * R, H, 24), white);
-tower.position.set(0.24 * R, -H / 2, 0);
+const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * R, 0.08 * R, H - 0.3 * R, 24), white);
+tower.position.set(0.5 * R, -(H + 0.3 * R) / 2, 0);
 scene.add(tower);
-const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.085 * R, 0.085 * R, 0.5 * R, 24), white);
-nacelle.rotation.z = Math.PI / 2;
-nacelle.position.set(0.22 * R, 0, 0);
-scene.add(nacelle);
+
+// ---- See-through generator housing with a squirrel running in a wheel ----
+const HX = 0.5 * R, RW = 0.24 * R, SQ = 0.062 * R;
+const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, transparent: true });
+const housingGeo = new THREE.BoxGeometry(0.72 * R, 0.6 * R, 0.3 * R);
+const housing = new THREE.Mesh(housingGeo, new THREE.MeshStandardMaterial({
+  color: 0xdfeaff, transparent: true, opacity: 0.16, depthWrite: false, roughness: 0.2 }));
+housing.position.set(HX, 0, 0);
+housing.renderOrder = 3;
+scene.add(housing);
+const housingEdges = new THREE.LineSegments(new THREE.EdgesGeometry(housingGeo),
+  new THREE.LineBasicMaterial({ color: 0xeef3fb, transparent: true }));
+housingEdges.position.copy(housing.position);
+scene.add(housingEdges);
+const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * R, 0.02 * R, 0.5 * R, 12), mat(0x9aa7bd));
+shaft.rotation.z = Math.PI / 2;
+shaft.position.set(0.25 * R, 0, 0);
+scene.add(shaft);
+
+const wheel = new THREE.Group();
+const metal = mat(0xb8c4d8);
+for (const z of [-0.07 * R, 0.07 * R]) {
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(RW, 0.01 * R, 8, 48), metal);
+  rim.position.z = z;
+  wheel.add(rim);
+}
+for (let k = 0; k < 20; k++) {
+  const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.006 * R, 0.006 * R, 0.14 * R, 6), metal);
+  const th = k / 20 * 2 * Math.PI;
+  rung.rotation.x = Math.PI / 2;
+  rung.position.set(RW * Math.cos(th), RW * Math.sin(th), 0);
+  wheel.add(rung);
+}
+for (let k = 0; k < 3; k++) {
+  const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * R, 0.005 * R, 2 * RW, 6), metal);
+  spoke.rotation.z = k * Math.PI / 3;
+  spoke.position.z = -0.07 * R;
+  wheel.add(spoke);
+}
+wheel.position.set(HX, 0, 0);
+scene.add(wheel);
+
+const squirrel = new THREE.Group();   // faces -x (towards the rotor), feet on the bottom of the wheel
+const fur = mat(0xb5651d), furDark = mat(0x8a4513), cream = mat(0xf3dfc1), black = mat(0x111111);
+const ball = (m, sx, sy, sz, x, y, z) => {
+  const o = new THREE.Mesh(new THREE.SphereGeometry(SQ, 20, 14), m);
+  o.scale.set(sx, sy, sz);
+  o.position.set(x * SQ, y * SQ, z * SQ);
+  return o;
+};
+const body = ball(fur, 1.5, 0.95, 0.85, 0, 0, 0);
+const belly = ball(cream, 1.2, 0.6, 0.7, -0.15, -0.38, 0);
+const head = ball(fur, 0.72, 0.68, 0.66, -1.65, 0.55, 0);
+const snout = ball(cream, 0.34, 0.3, 0.36, -2.2, 0.4, 0);
+const nose = ball(black, 0.1, 0.1, 0.1, -2.52, 0.45, 0);
+squirrel.add(body, belly, head, snout, nose);
+for (const z of [-0.36, 0.36]) {
+  squirrel.add(ball(black, 0.1, 0.12, 0.08, -1.95, 0.75, z * 1.35));
+  const ear = new THREE.Mesh(new THREE.ConeGeometry(0.22 * SQ, 0.5 * SQ, 10), furDark);
+  ear.position.set(-1.45 * SQ, 1.3 * SQ, z * SQ);
+  squirrel.add(ear);
+}
+const tail = new THREE.Group();
+tail.add(ball(furDark, 0.6, 1.25, 0.55, 0.25, 1.0, 0), ball(fur, 0.7, 0.95, 0.62, -0.25, 2.1, 0));
+tail.position.set(1.35 * SQ, 0.1 * SQ, 0);
+squirrel.add(tail);
+const legs = [];
+for (const [x, z, phase] of [[-0.9, -0.42, 0], [-0.9, 0.42, Math.PI], [0.85, -0.45, Math.PI], [0.85, 0.45, 0]]) {
+  const pivot = new THREE.Group();
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * SQ, 0.13 * SQ, 1.0 * SQ, 8), furDark);
+  leg.position.y = -0.5 * SQ;
+  pivot.add(leg);
+  pivot.position.set(x * SQ, -0.55 * SQ, z * SQ);
+  squirrel.add(pivot);
+  legs.push({ pivot, phase });
+}
+const SQ_Y = -RW + 1.6 * SQ;
+squirrel.position.set(HX + 0.2 * SQ, SQ_Y, 0);
+scene.add(squirrel);
+
+const WHEEL_SPEED = Math.min(Math.max(P.omega, 4), 12);
+let runT = 0;
+function updateSquirrel(dt) {
+  runT += dt * WHEEL_SPEED * 2.2;
+  wheel.rotation.z += WHEEL_SPEED * dt;
+  for (const L of legs) L.pivot.rotation.z = 0.75 * Math.sin(runT + L.phase);
+  squirrel.position.y = SQ_Y + 0.12 * SQ * Math.abs(Math.sin(runT));
+  squirrel.rotation.z = 0.06 * Math.sin(runT);
+  tail.rotation.z = -0.25 + 0.18 * Math.sin(runT * 0.5);
+}
 
 function bladeGeometry() {
   const S = P.sections, n = S.length, M = S[0].length / 3;
@@ -335,6 +421,7 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);  // real-time playback (x1)
   rotor.rotation.x -= P.omega * dt;
   updateFlow(dt);
+  updateSquirrel(dt);
   controls.update();
   placeTags();
   renderer.render(scene, camera);

@@ -49,6 +49,7 @@ OUTPUT_DIR = SRC_DIR
 sys.path.insert(0, SRC_DIR)
 
 FEATURES = ["wind_speed_ms", "radius_m", "thickness", "camber", "twist_root_deg"]
+CP_TIE = 0.003  # Cp differences below the model's mean error are treated as a tie
 
 
 @st.cache_data
@@ -88,14 +89,20 @@ def candidate_shapes():
 
 @st.cache_data(show_spinner=False, max_entries=128)
 def best_shape(wind_speed):
-    """Shape with the highest predicted Cp at exactly this wind speed."""
+    """Best shape at exactly this wind speed.
+
+    Highest predicted Cp; shapes within the model's mean error (0.3 %p) of the top count as tied,
+    and among those the one with the largest output wins, so the pick never produces less power
+    than an equally efficient shape.
+    """
     model, _ = train_model()
     shapes = candidate_shapes()
     cp = cp_many(model, np.column_stack([np.full(len(shapes), wind_speed), shapes]))
-    i = int(np.argmax(cp))
+    tied = np.flatnonzero(cp >= cp.max() - CP_TIE)
+    i = int(tied[np.argmax(cp[tied] * shapes[tied, 0] ** 2)])
     r, t, c, tw = shapes[i]
     return {"radius_m": float(r), "thickness": float(t), "camber": float(c),
-            "twist_root_deg": float(tw), "cp": float(cp[i])}
+            "twist_root_deg": float(tw), "cp": float(cp[i]), "cp_max": float(cp.max())}
 
 
 def naca4_coords(max_camber, camber_pos, thickness, n_points=100):
@@ -415,6 +422,10 @@ def main():
 
         ws_selected = speeds[np.argmin(np.abs(speeds - wind_speed))]
         best = best_shape(float(wind_speed))
+        if user_cp > best["cp_max"]:
+            # A typed-in value between the search steps can beat every searched shape: then it is the best.
+            best = {"radius_m": float(radius), "thickness": thickness, "camber": camber,
+                    "twist_root_deg": twist_root, "cp": user_cp, "cp_max": user_cp}
         best_power = estimate_power(best["cp"], wind_speed, best["radius_m"])
 
         dist = (((df["wind_speed_ms"] - wind_speed) / 21) ** 2

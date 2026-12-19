@@ -142,7 +142,7 @@ camera.position.set(-4.6 * R, 1.5 * R, 6.4 * R);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.target.set(1.3 * R, -0.2 * R, 0);
 controls.enableDamping = true;
-controls.minDistance = 0.9 * R;
+controls.minDistance = 0.45 * R;
 controls.maxDistance = 14 * R;
 controls.maxPolarAngle = Math.PI * 0.55;
 
@@ -194,9 +194,9 @@ const housingEdges = new THREE.LineSegments(new THREE.EdgesGeometry(housingGeo, 
 housingEdges.rotation.copy(housing.rotation);
 housingEdges.position.copy(housing.position);
 scene.add(housingEdges);
-const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * R, 0.012 * R, 0.3 * R, 12), mat(0x9aa7bd));
+const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * R, 0.012 * R, 0.265 * R, 12), mat(0x9aa7bd));
 shaft.rotation.z = Math.PI / 2;
-shaft.position.set(0.25 * R, 0, 0);
+shaft.position.set(0.2325 * R, 0, 0);
 scene.add(shaft);
 
 const wheel = new THREE.Group();
@@ -219,8 +219,11 @@ for (let k = 0; k < 3; k++) {
   spoke.position.z = -WZ;
   wheel.add(spoke);
 }
-wheel.position.set(HX, 0, 0);
-scene.add(wheel);
+const wheelMount = new THREE.Group();   // turns the wheel's axis onto the rotor axis (x)
+wheelMount.rotation.y = Math.PI / 2;
+wheelMount.position.set(HX, 0, 0);
+wheelMount.add(wheel);
+scene.add(wheelMount);
 
 const squirrel = new THREE.Group();   // faces -x (towards the rotor), feet on the bottom of the wheel
 const fur = mat(0xb5651d), furDark = mat(0x8a4513), cream = mat(0xf3dfc1), black = mat(0x111111);
@@ -257,22 +260,30 @@ for (const [x, z, phase] of [[-0.9, -0.42, 0], [-0.9, 0.42, Math.PI], [0.85, -0.
   legs.push({ pivot, phase });
 }
 const SQ_Y = -RW + 1.6 * SQ;
-squirrel.position.set(HX + 0.2 * SQ, SQ_Y, 0);
-scene.add(squirrel);
+squirrel.position.set(0.2 * SQ, SQ_Y, 0);
+const squirrelMount = new THREE.Group();   // turns the squirrel to run against the wheel's motion
+squirrelMount.rotation.y = -Math.PI / 2;
+squirrelMount.position.set(HX, 0, 0);
+squirrelMount.add(squirrel);
+scene.add(squirrelMount);
 
 const WHEEL_SPEED = Math.min(Math.max(P.omega, 4), 12);
 let runT = 0;
 const housingCentre = new THREE.Vector3(HX, 0, 0);
+const farTarget = new THREE.Vector3(1.3 * R, -0.2 * R, 0);
 function updateSquirrel(dt) {
+  // Zooming in steers the view onto the housing so the camera can get right up to it.
+  const steer = Math.min(Math.max((6.0 - camera.position.distanceTo(housingCentre) / R) / 3.5, 0), 1);
+  controls.target.lerpVectors(farTarget, housingCentre, steer);
   // 0 = far away (solid housing), 1 = zoomed in (see-through, squirrel visible)
   const d = camera.position.distanceTo(housingCentre) / R;
-  let open = Math.min(Math.max((5.0 - d) / 1.8, 0), 1);
+  let open = Math.min(Math.max((1.35 - d) / 0.6, 0), 1);
   open = open * open * (3 - 2 * open);
   housing.material.opacity = 1 - 0.88 * open;
   for (const m of inner) m.opacity = open;
   wheel.visible = squirrel.visible = shaft.visible = housingEdges.visible = open > 0.01;
   runT += dt * WHEEL_SPEED * 2.2;
-  wheel.rotation.z += WHEEL_SPEED * dt;
+  wheel.rotation.z -= WHEEL_SPEED * dt;   // same sense as rotor.rotation.x -= ...
   for (const L of legs) L.pivot.rotation.z = 0.75 * Math.sin(runT + L.phase);
   squirrel.position.y = SQ_Y + 0.12 * SQ * Math.abs(Math.sin(runT));
   squirrel.rotation.z = 0.06 * Math.sin(runT);

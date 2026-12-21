@@ -622,7 +622,7 @@ def main():
                        "곡면은 그 사이를 매끄럽게 이은 것입니다. 드래그하면 회전합니다.")
 
         with st.container(border=True, key="card_table"):
-            card_title("풍속별 최적 날개 형상", "(시뮬레이션한 625가지 형상 중 1위)")
+            card_title("풍속별 최적 날개 형상", f"(시뮬레이션한 {len(df) // df['wind_speed_ms'].nunique():,}가지 형상 중 1위)")
             optimal = df.loc[df.groupby("wind_speed_ms")["cp"].idxmax()].reset_index(drop=True)
             table = pd.DataFrame({
                 "풍속 (m/s)": optimal["wind_speed_ms"],

@@ -678,7 +678,7 @@ def main():
                 for c in ("최적 TSR", "출력계수 Cp", "추력계수 Ct")} | {
                 c: st.column_config.NumberColumn(format="%.1f")
                 for c in ("출력 (W)", "토크 (N·m)", "추력 (N)", "회전수 (rpm)")})
-            st.caption("BEM(날개 요소 운동량 이론)으로 계산했습니다. 날개 끝·허브 손실 보정(Prandtl), "
+            st.caption("BEM(날개 요소 운동량 이론)으로 계산했습니다. 날개 끝·허브 손실은 반영하지 않았습니다. "
                        "NACA 4자리 단면, 공기 밀도 1.225 kg/m³, 날개 끝 비틀림 2° 고정, "
                        + ("날개 폭은 길이와 관계없이 뿌리 0.8 m·끝 0.3 m로 고정. " if cfg.FIXED_CHORD
                           else "날개 폭은 길이에 비례(5 m일 때 뿌리 0.8 m·끝 0.3 m). ")
